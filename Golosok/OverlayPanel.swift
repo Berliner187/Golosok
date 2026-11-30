@@ -2,32 +2,43 @@ import SwiftUI
 import AppKit
 import Foundation
 
-private enum OverlayMetrics {
+enum OverlayMetrics {
     /// Panel and pill share the same bounds — no transparent margins,
     /// so nothing stray can cast a shadow.
     static let cardHeight: CGFloat = 56
     static let cardTint: Double = 0.28
-    static let panelSize = NSSize(width: 280, height: cardHeight + 2)   // запас по бокам под тряску
+    static let panelSize = NSSize(width: 280, height: cardHeight + 2)
     static let pillHeight: CGFloat = 40
     static let horizontalPadding: CGFloat = 14
+
+    // Живая расшифровка: карточка вырастает в «каплю» с одной строкой текста.
+    static let liveCardWidth: CGFloat = 384
+    static let liveCardHeight: CGFloat = 76
+    static let livePanelSize = NSSize(width: 440, height: OverlayMetrics.liveCardHeight + 2)
+    static let liveGlyphWidth: CGFloat = 64
+    static let liveTextWidth: CGFloat = 304
+    static let liveTextHeight: CGFloat = 22
+    static let liveFooterHeight: CGFloat = 14
+    static let liveColumnSpacing: CGFloat = 6
+    static let liveSinkX: CGFloat = -(4 + OverlayMetrics.liveGlyphWidth / 2)
+    static let liveSinkDY: CGFloat = {
+        let column = OverlayMetrics.liveTextHeight + OverlayMetrics.liveColumnSpacing + OverlayMetrics.liveFooterHeight
+        let textCenter = (OverlayMetrics.liveCardHeight - column) / 2 + OverlayMetrics.liveTextHeight / 2
+        return OverlayMetrics.liveCardHeight / 2 - textCenter
+    }()
 }
 
 /// Сколько островок остаётся на экране после результата.
 enum OverlayTiming {
-    static let dictationSuccessHold: TimeInterval = 1.2   // успеть доиграть схлопывание волны
+    static let dictationSuccessHold: TimeInterval = 1.2
     static let dictationWarningHold: TimeInterval = 3.5
     static let fileSuccessHold: TimeInterval = 2.0
-    static let fileWarningHold: TimeInterval = 6.0        // успеть прочитать причину и имя файла
+    static let fileWarningHold: TimeInterval = 6.0
+    static let dictationLiveSuccessHold: TimeInterval = 1.8
 }
 
 enum OverlayStyle {
-    /// Диктовка с микрофона: пока идёт запись — сфера. После остановки (расшифровка, успех, ошибка) —
-    /// волна из точек. false — сфера на всех этапах, как раньше.
     static let dictationUsesWave = true
-
-    /// Закрепление окна в отдельном Space через приватный SkyLight: островок не пропадает при
-    /// переключении полноэкранных Space и жестах трекпада. Аварийно выключить:
-    /// defaults write <bundle id> overlayPinnedSpace -bool NO
     static var usesPinnedSpace: Bool {
         UserDefaults.standard.object(forKey: "overlayPinnedSpace") as? Bool ?? true
     }
@@ -57,14 +68,91 @@ final class OverlayPanelState {
     private(set) var phase: OverlayPhase = .idle
     private(set) var elapsedSeconds = 0
     private(set) var samples: [Float] = Array(repeating: 0.15, count: 18)
-    /// Не nil — идёт работа с файлом (кольцо); nil — диктовка с микрофона (волна).
     private(set) var file: OverlayFileContext?
-    /// Вторая строка под предупреждением (имя файла).
     private(set) var detail: String?
-    /// Растёт при каждой ошибке: запускает пружинную тряску карточки.
     private(set) var shakeTick = 0
-    /// Управляет появлением/исчезновением в SwiftUI. Окно само всегда alpha 1.
     var isShown = false
+
+    // MARK: Живая расшифровка
+    /// Снимок настройки на момент начала записи: размер окна не меняется посреди записи.
+    private(set) var liveLayout = false
+    private(set) var liveWords: [LiveWord] = []
+    private(set) var liveStage: LiveStage = .off
+    private(set) var liveCollapseAt = 0.0
+    private(set) var liveKickAt = 0.0
+    private(set) var liveCharacters = 0
+    private(set) var liveRevision = 0
+
+    var panelSize: NSSize { liveLayout ? OverlayMetrics.livePanelSize : OverlayMetrics.panelSize }
+
+    /// Карточка раскрыта под текст.
+    var isLiveExpanded: Bool {
+        liveLayout && liveStage != .off && !liveWords.isEmpty
+    }
+
+    private static func now() -> Double { Date().timeIntervalSinceReferenceDate }
+
+    func updateLive(committed: [String], draft: [String]) {
+        guard liveLayout, liveStage == .active else { return }
+        switch phase {
+        case .recording, .transcribing: break
+        default: return
+        }
+        let now = Self.now()
+        let texts = committed + draft
+        var result: [LiveWord] = []
+        result.reserveCapacity(texts.count)
+        var fresh = 0
+        var lastAppear = now
+        for (i, text) in texts.enumerated() {
+            let isFinal = i < committed.count
+            if i < liveWords.count {
+                var word = liveWords[i]
+                word.text = text
+                if isFinal && !word.isFinal {
+                    word.isFinal = true
+                    word.commitAt = now
+                }
+                result.append(word)
+            } else {
+                // Пачка слов выходит по очереди, а не одним куском.
+                let appear = now + min(Double(fresh) * 0.07, 0.42)
+                fresh += 1
+                lastAppear = appear
+                result.append(LiveWord(id: i, text: text, isFinal: isFinal,
+                                       appearAt: appear, commitAt: isFinal ? appear : 0))
+            }
+        }
+        guard result != liveWords else { return }
+        liveWords = result
+        liveRevision &+= 1
+        if fresh > 0 { liveKickAt = lastAppear }
+        let chars = result.reduce(0) { $0 + $1.text.count } + max(result.count - 1, 0)
+        if liveCharacters != chars { liveCharacters = chars }
+    }
+
+    /// Сбой живого движка: превью убираем, запись и итоговая расшифровка идут как обычно.
+    func clearLive() {
+        liveWords = []
+        liveRevision &+= 1
+        liveCharacters = 0
+    }
+
+    /// true — есть что схлопывать.
+    @discardableResult
+    func beginLiveCollapse(characters: Int) -> Bool {
+        guard liveLayout, liveStage == .active, !liveWords.isEmpty else { return false }
+        liveCollapseAt = Self.now()
+        liveCharacters = characters
+        liveStage = .collapsing
+        return true
+    }
+
+    func endLive() {
+        liveWords = []
+        liveRevision &+= 1
+        liveStage = .off
+    }
 
     func showRecording() {
         file = nil
@@ -72,6 +160,11 @@ final class OverlayPanelState {
         phase = .recording
         elapsedSeconds = 0
         samples = Array(repeating: 0.15, count: 18)
+        liveLayout = LiveTranscriptSettings.shared.isActive
+        liveWords = []
+        liveRevision &+= 1
+        liveCharacters = 0
+        liveStage = liveLayout ? .active : .off
     }
 
     func updateRecording(elapsedSeconds: Int, samples: [Float]) {
@@ -99,6 +192,7 @@ final class OverlayPanelState {
     }
 
     func showWarning(_ message: String, detail: String?, file: OverlayFileContext?) {
+        endLive()
         self.file = file
         self.detail = detail
         phase = .warning(message)
@@ -120,6 +214,11 @@ final class OverlayPanelState {
         detail = nil
         elapsedSeconds = 0
         samples = Array(repeating: 0.15, count: 18)
+        liveWords = []
+        liveRevision &+= 1
+        liveStage = .off
+        liveLayout = false
+        liveCharacters = 0
     }
 }
 
@@ -342,9 +441,28 @@ final class OverlayPanelManager {
         }
     }
 
-    func showSuccess(file: OverlayFileContext?) {
+    func showSuccess(file: OverlayFileContext?, characters: Int? = nil) {
         state.showSuccess(file: file)
+        if file == nil, let characters, state.beginLiveCollapse(characters: characters) {
+            // Слова втягиваются в каплю (~0,7 с), затем карточка сжимается и рисуется галочка.
+            present()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard let self, self.state.liveStage == .collapsing else { return }
+                self.state.endLive()
+            }
+            return
+        }
+        state.endLive()
         present()
+    }
+
+    func updateLive(committed: [String], draft: [String]) {
+        state.updateLive(committed: committed, draft: draft)
+    }
+
+    func clearLive() {
+        state.clearLive()
     }
 
     func scheduleHide(after delay: TimeInterval) {
@@ -560,7 +678,7 @@ final class OverlayPanelManager {
     }
 
     private func createPanel() {
-        let size = OverlayMetrics.panelSize
+        let size = state.panelSize
         let newPanel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -640,7 +758,7 @@ final class OverlayPanelManager {
     }
 
     private func preferredFrame(on screen: NSScreen) -> NSRect {
-        let size = OverlayMetrics.panelSize
+        let size = state.panelSize
         let notchHeight = screen.safeAreaInsets.top
         let hasCameraHousing = notchHeight > 0
         // С чёлкой: отсчёт от нижней границы выреза, а не от верха экрана.
@@ -682,8 +800,16 @@ enum OverlayPanelPresenter {
         perform { OverlayPanelManager.shared.showWarning(message: message, detail: detail, file: file) }
     }
 
-    static func showSuccess(file: OverlayFileContext? = nil) {
-        perform { OverlayPanelManager.shared.showSuccess(file: file) }
+    static func showSuccess(file: OverlayFileContext? = nil, characters: Int? = nil) {
+        perform { OverlayPanelManager.shared.showSuccess(file: file, characters: characters) }
+    }
+
+    static func updateLive(committed: [String], draft: [String]) {
+        perform { OverlayPanelManager.shared.updateLive(committed: committed, draft: draft) }
+    }
+
+    static func clearLive() {
+        perform { OverlayPanelManager.shared.clearLive() }
     }
 
     static func scheduleHide(after delay: TimeInterval) {
@@ -707,9 +833,10 @@ struct FloatingWidgetView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let cardRadius: CGFloat = 22
+    private var cardRadius: CGFloat { state.isLiveExpanded ? 26 : 22 }
 
     private var cardWidth: CGFloat {
+        if state.isLiveExpanded { return OverlayMetrics.liveCardWidth }
         switch state.phase {
         case .recording, .processing: return 132
         case .warning: return 232
@@ -718,22 +845,31 @@ struct FloatingWidgetView: View {
         }
     }
 
+    private var cardHeight: CGFloat {
+        state.isLiveExpanded ? OverlayMetrics.liveCardHeight : OverlayMetrics.cardHeight
+    }
+
+    private var cardSize: CGSize { CGSize(width: cardWidth, height: cardHeight) }
+
     var body: some View {
         phaseContent
-            .frame(width: cardWidth, height: OverlayMetrics.cardHeight)
+            .frame(width: cardWidth, height: cardHeight)
+            // Пока карточка растёт или сжимается, содержимое не должно торчать за её края.
+            .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
             .background {
-                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
-                        RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                        RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                             .fill((scheme == .dark ? Color.black : Color.white).opacity(OverlayMetrics.cardTint))
                     )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                     .stroke((scheme == .dark ? Color.white : Color.black).opacity(0.10), lineWidth: 0.8)
             }
-            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: cardWidth)
+            // Капля: карточка вырастает с лёгкой «жидкой» пружиной и так же возвращается в островок.
+            .animation(.spring(response: 0.5, dampingFraction: 0.76), value: cardSize)
             .scaleEffect(state.isShown ? 1 : 0.72, anchor: .top)
             .offset(y: state.isShown ? 0 : -10)
             .opacity(state.isShown ? 1 : 0)
@@ -752,8 +888,8 @@ struct FloatingWidgetView: View {
                     SpringKeyframe(0.0, duration: 0.9, spring: Spring(response: 0.3, dampingRatio: 0.25))
                 }
             }
-            .frame(width: OverlayMetrics.panelSize.width,
-                   height: OverlayMetrics.panelSize.height,
+            .frame(width: state.panelSize.width,
+                   height: state.panelSize.height,
                    alignment: .top)
     }
 
@@ -783,7 +919,8 @@ private struct OrbCardContent: View {
     private var mode: OrbMode {
         switch state.phase {
         case .recording: return .listening
-        case .success: return .done
+        // Пока слова втягиваются в каплю, сфера ещё «думает»; галочка — после схлопывания.
+        case .success: return state.liveStage == .collapsing ? .thinking : .done
         case .warning: return .failed
         default: return .thinking
         }
@@ -809,6 +946,7 @@ private struct OrbCardContent: View {
         }
         // Запись → расшифровка: сфера плавно растворяется, на её месте проявляется волна.
         .animation(.easeInOut(duration: 0.25), value: showsSphere)
+        .animation(.easeOut(duration: 0.3), value: state.isLiveExpanded)
     }
 
     /// Сфера — только пока идёт запись с микрофона (или всегда, если волна выключена).
@@ -825,8 +963,9 @@ private struct OrbCardContent: View {
                 .frame(width: OverlayMetrics.cardHeight, height: OverlayMetrics.cardHeight)
                 .transition(.opacity)
         } else if showsSphere {
-            SphereOrb(level: level, mode: mode, ink: ink, calm: reduceMotion)
-                .frame(width: OverlayMetrics.cardHeight, height: OverlayMetrics.cardHeight)
+            SphereOrb(level: level, mode: mode, ink: ink, calm: reduceMotion, kickAt: state.liveKickAt)
+                .frame(width: state.isLiveExpanded ? OverlayMetrics.liveGlyphWidth : OverlayMetrics.cardHeight,
+                       height: OverlayMetrics.cardHeight)
                 .transition(.opacity)
         } else {
             WaveGlyph(samples: state.samples, mode: mode, ink: ink, calm: reduceMotion)
@@ -837,6 +976,39 @@ private struct OrbCardContent: View {
 
     @ViewBuilder
     private var trailing: some View {
+        if state.isLiveExpanded {
+            liveColumn
+        } else {
+            standardTrailing
+        }
+    }
+
+    /// Одна строка живого текста + строка состояния (таймер слева, число символов справа).
+    private var liveColumn: some View {
+        VStack(alignment: .leading, spacing: OverlayMetrics.liveColumnSpacing) {
+            LiveTranscriptView(
+                words: state.liveWords,
+                revision: state.liveRevision,
+                collapseAt: state.liveStage == .collapsing ? state.liveCollapseAt : nil,
+                ink: ink,
+                calm: reduceMotion)
+            HStack(spacing: 4) {
+                Text(verbatim: Self.format(state.elapsedSeconds))
+                Spacer(minLength: 4)
+                Text("\(state.liveCharacters) симв.")
+                    .contentTransition(.numericText(value: Double(state.liveCharacters)))
+                    .animation(.snappy(duration: 0.35), value: state.liveCharacters)
+            }
+            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(ink.opacity(0.45))
+            .frame(width: OverlayMetrics.liveTextWidth, height: OverlayMetrics.liveFooterHeight)
+        }
+        .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.12)))
+    }
+
+    @ViewBuilder
+    private var standardTrailing: some View {
         switch state.phase {
         case .recording:
             Text(verbatim: Self.format(state.elapsedSeconds))
@@ -973,6 +1145,8 @@ private struct SphereOrb: View {
     let mode: OrbMode
     let ink: Color
     let calm: Bool
+    /// Момент появления последнего слова живой расшифровки (0 — нет): сфера отвечает короткой вспышкой.
+    var kickAt: Double = 0
 
     @State private var born = Date()
     @State private var driver = OrbDriver()
@@ -981,7 +1155,9 @@ private struct SphereOrb: View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             Canvas { context, size in
                 let t = max(timeline.date.timeIntervalSince(born), 0)
-                driver.step(target: level, mode: mode, now: t, calm: calm)
+                let kickDelta = timeline.date.timeIntervalSinceReferenceDate - kickAt
+                let kick = (kickAt > 0 && kickDelta >= 0) ? exp(-kickDelta * 5.5) : 0
+                driver.step(target: min(1, level + 0.45 * kick), mode: mode, now: t, calm: calm)
                 Self.draw(&context, size: size, t: t, d: driver, ink: ink, calm: calm)
             }
         }

@@ -7,11 +7,17 @@ struct SettingsView: View {
     @ObservedObject var language = LanguageSettings.shared
     @ObservedObject var theme = ThemeSettings.shared
     @ObservedObject var models = ModelStore.shared
+    @ObservedObject var live = LiveTranscriptSettings.shared
     @Bindable var hotKey = HotKeySettings.shared
     @State private var showingClearHistoryAlert = false
     @State private var showingAboutSheet = false
     @State private var showingLogsSheet = false
     
+    private var liveTranscriptHint: LocalizedStringKey {
+        if !LiveTranscriptSettings.isModelSupported { return "Пока работает только с русской моделью (GigaAM)" }
+        return "Слова появляются в островке прямо во время диктовки. Итоговый текст не меняется"
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
@@ -302,6 +308,32 @@ HStack {
 
                         ActiveModelStatusRow()
                             .padding(.vertical, 4)
+
+                        Divider().background(Color.uiHairline)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text("Живая расшифровка в островке")
+                                        .font(UIStyleFont.body(size: 13, weight: .medium))
+                                        .foregroundColor(.uiInk)
+                                    Text("ЭКСПЕРИМЕНТ")
+                                        .font(UIStyleFont.body(size: 10, weight: .bold))
+                                        .foregroundColor(.uiWarn)
+                                }
+                                Text(liveTranscriptHint)
+                                    .font(UIStyleFont.body(size: 11, weight: .regular))
+                                    .foregroundColor(.uiMidGray)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { live.enabled && LiveTranscriptSettings.isAvailable },
+                                set: { live.enabled = $0 }
+                            ))
+                                .labelsHidden()
+                                .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
+                                .disabled(!LiveTranscriptSettings.isAvailable)
+                        }
 
                         Divider().background(Color.uiHairline)
 

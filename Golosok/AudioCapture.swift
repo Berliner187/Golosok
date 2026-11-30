@@ -72,6 +72,10 @@ class AudioCapture: NSObject, ObservableObject {
     private let captureQueue = DispatchQueue(label: "com.golosok.audiocapture")
     private let captureQueueKey = DispatchSpecificKey<Void>()
     private let meterLock = NSLock()
+    /// Живая расшифровка (экспериментально): создаётся на время записи, если включена и доступна.
+    private let liveLock = NSLock()
+    private var liveTranscriber: LiveTranscriber?
+    private var liveProducedWords = false
     private var meterSquareSum: Double = 0
     private var meterSampleCount: Int = 0
     private var timer: Timer?
@@ -213,6 +217,7 @@ class AudioCapture: NSObject, ObservableObject {
         timer?.invalidate()
         timer = nil
         teardownCaptureSession()
+        stopLiveTranscriber(flush: false)
         SoundEffect.playCancel()
         
         DispatchQueue.main.async {
@@ -244,6 +249,7 @@ class AudioCapture: NSObject, ObservableObject {
 
         do {
             if FileManager.default.fileExists(atPath: tempAudioURL.path) { try FileManager.default.removeItem(at: tempAudioURL) }
+            startLiveTranscriberIfNeeded()
             try startCaptureSession(device: device)
 
             startTime = Date()
@@ -269,6 +275,7 @@ class AudioCapture: NSObject, ObservableObject {
             timer = meteringTimer
         } catch {
             teardownCaptureSession()
+            stopLiveTranscriber(flush: false)
             AppLogger.shared.error("Recording", "Не удалось запустить захват аудио", details: String(describing: error))
         }
     }
@@ -316,6 +323,8 @@ class AudioCapture: NSObject, ObservableObject {
         timer?.invalidate()
         timer = nil
         teardownCaptureSession()
+        // Живой движок гасим сразу: он не должен отнимать процессор у итогового прохода.
+        stopLiveTranscriber(flush: true)
         SoundEffect.playStop()
 
         let durationSec = Date().timeIntervalSince(startTime ?? Date())
@@ -331,6 +340,30 @@ class AudioCapture: NSObject, ObservableObject {
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             await self.processLongFileInChunks(fileURL: self.tempAudioURL, isFileImport: false, audioDurationSec: durationSec)
+        }
+    }
+
+    private func startLiveTranscriberIfNeeded() {
+        stopLiveTranscriber(flush: false)
+        guard LiveTranscriptSettings.shared.isActive, let live = LiveTranscriber.make() else { return }
+        liveLock.lock()
+        liveTranscriber = live
+        liveProducedWords = false
+        liveLock.unlock()
+        live.start()
+    }
+
+    private func stopLiveTranscriber(flush: Bool) {
+        liveLock.lock()
+        let live = liveTranscriber
+        liveTranscriber = nil
+        liveLock.unlock()
+        guard let live else { return }
+        live.stop(flush: flush)
+        if flush && live.producedWords {
+            liveLock.lock()
+            liveProducedWords = true
+            liveLock.unlock()
         }
     }
 
@@ -594,14 +627,18 @@ class AudioCapture: NSObject, ObservableObject {
 
                 // Импорт: итог и звук показывает очередь после последнего файла (presentQueueResult).
                 if !isFileImport {
-                    OverlayPanelPresenter.showSuccess()
+                    self.liveLock.lock()
+                    let hadLivePreview = self.liveProducedWords
+                    self.liveLock.unlock()
+                    OverlayPanelPresenter.showSuccess(characters: prettyFormattedText.count)
                     if self.autoPasteEnabled {
                         self.pasteToActiveApp()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { SoundEffect.playSuccess() }
                     } else {
                         SoundEffect.playSuccess()
                     }
-                    OverlayPanelPresenter.scheduleHide(after: OverlayTiming.dictationSuccessHold)
+                    OverlayPanelPresenter.scheduleHide(
+                        after: hadLivePreview ? OverlayTiming.dictationLiveSuccessHold : OverlayTiming.dictationSuccessHold)
                 }
             }
 
@@ -1478,6 +1515,11 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
             meterSquareSum += Double(squareSum)
             meterSampleCount += frames
             meterLock.unlock()
+
+            liveLock.lock()
+            let live = liveTranscriber
+            liveLock.unlock()
+            live?.append(samples, count: frames)
         }
 
         do {
