@@ -134,6 +134,8 @@ struct AIResultSheet: View {
     @State private var errorText: String?
     @State private var copied = false
     @State private var fromCache = false
+    @State private var paywall: PaywallReason?
+    @State private var paywallShown = 0
 
     enum Phase { case loading, done, error }
 
@@ -188,6 +190,9 @@ struct AIResultSheet: View {
                minHeight: request.scope.isSelection ? 480 : 400)
         .background(Color.uiPaper)
         .onAppear(perform: run)
+        .sheet(item: $paywall) { reason in
+            PaywallSheet(reason: reason, stillUnpaid: paywallShown > 1) { generate() }
+        }
     }
 
     @ViewBuilder
@@ -447,6 +452,10 @@ struct AIResultSheet: View {
                 case .failure(let error):
                     errorText = error.localizedDescription
                     phase = .error
+                    if let reason = error.paywallReason {
+                        paywallShown += 1
+                        paywall = reason
+                    }
                 }
             }
         }

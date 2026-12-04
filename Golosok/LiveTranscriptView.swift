@@ -23,13 +23,9 @@ enum LiveStage: Equatable {
 // MARK: - Вью
 
 /// Одна строка «титров»: последнее слово всегда у правого края, предыдущие уходят влево и гаснут.
-/// Раскладку считаем сами (ширина каждого слова измеряется), поэтому текст не может переполнить
-/// область, перенестись или пропасть при длинной диктовке.
 struct LiveTranscriptView: View {
     let words: [LiveWord]
-    /// Растёт при каждом изменении слов: драйвер пересобирает раскладку только тогда.
     let revision: Int
-    /// Не nil — идёт схлопывание: слова улетают к сфере.
     let collapseAt: Double?
     let ink: Color
     let calm: Bool
@@ -74,6 +70,10 @@ private final class TickerDriver {
 
     private func clamp01(_ x: Double) -> Double { min(max(x, 0), 1) }
     private func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+    private func easeInOutCubic(_ x: Double) -> Double {
+        x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
+    }
+    private func smoothstep(_ x: Double) -> Double { x * x * (3 - 2 * x) }
     private func easeOutBack(_ x: Double) -> Double {
         let c1 = 1.25, c3 = c1 + 1
         return 1 + c3 * pow(x - 1, 3) + c1 * pow(x - 1, 2)
@@ -137,7 +137,7 @@ private final class TickerDriver {
             // Появление.
             let u = clamp01((now - word.appearAt) / 0.5)
             var alpha = easeOut(clamp01(u / 0.6))
-            var blur: CGFloat = calm ? 0 : CGFloat((1 - easeOut(u)) * 6)
+            let blur: CGFloat = calm ? 0 : CGFloat((1 - easeOut(u)) * 6)
             let lift: CGFloat = calm ? 0 : CGFloat((1 - easeOutBack(u)) * 6)
             var scale: CGFloat = calm ? 1 : CGFloat(0.9 + 0.1 * easeOutBack(u))
 
@@ -149,25 +149,25 @@ private final class TickerDriver {
             let edge = clamp01(Double((centerX - left + 6) / 64))
             var fade = CGFloat(edge * edge * (3 - 2 * edge))
 
-            // Схлопывание: слова втягиваются в каплю, ближние к ней — первыми.
+            // Схлопывание: лента втягивается в каплю по порядку — левые слова первыми, с равным
+            // интервалом. Слова остаются чёткими (без блюра) и гаснут только у самой капли.
             var shiftX: CGFloat = 0
             var shiftY: CGFloat = 0
             if let started = collapseAt {
-                let dx = centerX - sink.x
-                let dy = midY - sink.y
-                let distance = (dx * dx + dy * dy).squareRoot()
-                let delay = min(Double(distance) / 300, 1) * 0.26
-                let p = clamp01((now - started - delay) / 0.42)
+                let order = clamp01(Double((centerX - left) / textWidth))   // 0 — слева, 1 — справа
+                let p = clamp01((now - started - order * 0.30) / 0.38)
                 if p > 0 {
-                    fade += (1 - fade) * CGFloat(p)   // на пути к сфере левый край уже не гасит слова
-                    if !calm {
-                        let k = CGFloat(p * p)
+                    fade += (1 - fade) * CGFloat(min(p * 4, 1))   // левый край не гасит слова на пути к капле
+                    let fadeOut = smoothstep(clamp01((p - 0.55) / 0.40))
+                    if calm {
+                        alpha *= 1 - clamp01(p)
+                    } else {
+                        let k = CGFloat(easeInOutCubic(p))
                         shiftX = (sink.x - centerX) * k
                         shiftY = (sink.y - midY) * k
-                        scale *= 1 - 0.7 * k
-                        blur += CGFloat(5 * p)
+                        scale *= 1 - 0.45 * k
+                        alpha *= 1 - fadeOut
                     }
-                    alpha *= 1 - pow(p, 1.5)
                 }
             }
             alpha *= Double(fade)

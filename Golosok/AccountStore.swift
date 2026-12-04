@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 struct AccountVerifyResponse: Codable {
     let valid: Bool
@@ -27,6 +28,49 @@ final class AccountStore: ObservableObject {
     static let loginURL = URL(string: "https://golosok.space/login/")!
     
     static let cloudURL = URL(string: "https://golosok.space/")!
+
+    /// Без токена: обычный вход, после него — сразу к балансу (/home/#billing).
+    static let paymentFallbackURL = URL(string: "https://golosok.space/login/?next=%2Fhome%2F%23billing")!
+
+    /// Открывает оплату в браузере. С токеном — одноразовая ссылка, вход без пароля;
+    /// если сервер недоступен или токен не принят — страница входа с возвратом к оплате.
+    func openPaymentInBrowser(completion: (() -> Void)? = nil) {
+        let fallback = Self.paymentFallbackURL
+        let currentToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !currentToken.isEmpty,
+              let url = URL(string: "\(Self.verifyBaseURL)/api/billing/app-login-link/") else {
+            NSWorkspace.shared.open(fallback)
+            completion?()
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(currentToken)", forHTTPHeaderField: "Authorization")
+
+        AppLogger.shared.info("Account", "Запрос ссылки быстрого входа", details: "POST \(url.path)")
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            var target = fallback
+            if error == nil,
+               let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let raw = json["url"] as? String,
+               let link = URL(string: raw),
+               link.scheme == "https",
+               let host = link.host, host == "golosok.space" || host.hasSuffix(".golosok.space") {
+                target = link
+            } else {
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                AppLogger.shared.warn("Account", "Ссылка быстрого входа не получена, открываем вход",
+                                      details: error?.localizedDescription ?? "HTTP \(code)")
+            }
+            DispatchQueue.main.async {
+                NSWorkspace.shared.open(target)
+                completion?()
+            }
+        }.resume()
+    }
 
     private static func parseDate(_ string: String) -> Date? {
         let f = ISO8601DateFormatter()

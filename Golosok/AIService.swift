@@ -82,6 +82,15 @@ struct AIProviderConfig {
     let isAppleLocal: Bool
 }
 
+/// Почему облачный ИИ Голосок+ недоступен — решает, что показать в модалке оплаты.
+enum PaywallReason: String, Identifiable {
+    case noAccount      // токен не подключён
+    case unauthorized   // сервер не принял токен (401)
+    case noCredits      // закончились ИИ-запросы (402)
+
+    var id: String { rawValue }
+}
+
 enum AIError: LocalizedError {
     case notConfigured
     case invalidURL
@@ -89,9 +98,21 @@ enum AIError: LocalizedError {
     case http(Int, String)
     case emptyResponse
     case parse(String)
+    case paywall(PaywallReason)
+
+    var paywallReason: PaywallReason? {
+        if case .paywall(let reason) = self { return reason }
+        return nil
+    }
 
     var errorDescription: String? {
         switch self {
+        case .paywall(.noAccount):
+            return String(localized: "Облачный ИИ работает с аккаунтом Голоска")
+        case .paywall(.unauthorized):
+            return String(localized: "Сервер не принял токен Голоска")
+        case .paywall(.noCredits):
+            return String(localized: "ИИ-запросы закончились")
         case .notConfigured:
             return String(localized: "ИИ-провайдер не настроен")
         case .invalidURL:
@@ -285,6 +306,12 @@ final class AIService {
             completion(.failure(.notConfigured))
             return
         }
+        // Голосок+ без токена: не тратим запрос, сразу просим войти и оплатить
+        if config.isProxy && config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            AppLogger.shared.info("AI", "Голосок+ без токена — показываем оплату")
+            completion(.failure(.paywall(.noAccount)))
+            return
+        }
         guard let url = url(config.baseURL, path: "chat/completions") else {
             completion(.failure(.invalidURL))
             return
@@ -320,6 +347,11 @@ final class AIService {
                 return
             }
             guard (200..<300).contains(http.statusCode) else {
+                if config.isProxy, let reason = Self.paywallReason(status: http.statusCode, data: data) {
+                    AppLogger.shared.warn("AI", "Голосок+ требует оплаты", details: "HTTP \(http.statusCode), \(reason.rawValue)")
+                    completion(.failure(.paywall(reason)))
+                    return
+                }
                 completion(.failure(.http(http.statusCode, Self.extractError(from: data) ?? "HTTP \(http.statusCode)")))
                 return
             }
@@ -416,6 +448,18 @@ final class AIService {
             request.setValue(version, forHTTPHeaderField: "X-App-Version")
         }
         request.setValue(ProcessInfo.processInfo.operatingSystemVersionString, forHTTPHeaderField: "X-OS-Version")
+    }
+
+    /// 402 или code=golosok_no_ai_credits → нет кредитов; 401 → токен не принят.
+    private static func paywallReason(status: Int, data: Data) -> PaywallReason? {
+        if status == 402 { return .noCredits }
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let error = json["error"] as? [String: Any],
+           (error["code"] as? String) == "golosok_no_ai_credits" {
+            return .noCredits
+        }
+        if status == 401 { return .unauthorized }
+        return nil
     }
 
     private static func extractError(from data: Data) -> String? {
