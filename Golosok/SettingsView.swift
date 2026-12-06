@@ -181,6 +181,24 @@ struct SettingsView: View {
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
+
+                        Divider().background(Color.uiHairline)
+
+                        // 5. Заглушать звук системы во время записи
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Заглушать звук на время записи")
+                                    .font(UIStyleFont.body(size: 13, weight: .medium))
+                                    .foregroundColor(.uiInk)
+                                Text("Музыка и видео не попадут в микрофон. Звук вернётся, когда запись закончится")
+                                    .font(UIStyleFont.body(size: 11, weight: .regular))
+                                    .foregroundColor(.uiMidGray)
+                            }
+                            Spacer()
+                            Toggle("", isOn: $audioCapture.muteSystemAudioWhileRecording)
+                                .labelsHidden()
+                                .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
+                        }
                     }
                 }
                 

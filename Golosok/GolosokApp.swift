@@ -46,11 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotKey.register()
 
+        // Если прошлый сеанс закрылся посреди записи с заглушённым звуком — вернуть его
+        SystemAudioMuter.shared.restoreIfNeeded()
+
         // Закреплённый Space для островка создаём заранее, а не в момент первой записи.
         OverlayPanelManager.shared.warmUp()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        SystemAudioMuter.shared.restore()
         AudioCapture.shared.flushHistorySave()
     }
 }

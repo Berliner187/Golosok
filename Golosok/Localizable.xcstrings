@@ -1730,23 +1730,6 @@
         }
       }
     },
-    "ВСЕГО ЗАМЕТОК" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TOTAL NOTES"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ВСЕГО ЗАМЕТОК"
-          }
-        }
-      }
-    },
     "Всё время" : {
       "localizations" : {
         "en" : {
@@ -1775,6 +1758,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить."
+          }
+        }
+      }
+    },
+    "ВСЕГО ЗАМЕТОК" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TOTAL NOTES"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ВСЕГО ЗАМЕТОК"
           }
         }
       }
@@ -2333,6 +2333,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Завершить"
+          }
+        }
+      }
+    },
+    "Заглушать звук на время записи" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute sound while recording"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заглушать звук на время записи"
           }
         }
       }
@@ -3162,6 +3178,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "МОЩНОСТЬ ИИ"
+          }
+        }
+      }
+    },
+    "Музыка и видео не попадут в микрофон. Звук вернётся, когда запись закончится" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music and video won't leak into the microphone. Sound comes back when recording ends"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Музыка и видео не попадут в микрофон. Звук вернётся, когда запись закончится"
           }
         }
       }

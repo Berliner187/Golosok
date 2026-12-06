@@ -118,6 +118,13 @@ class AudioCapture: NSObject, ObservableObject {
     @Published var soundEnabled: Bool = UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
     }
+    /// Заглушать системный звук (музыку, видео) на время записи. По умолчанию выключено.
+    @Published var muteSystemAudioWhileRecording: Bool = UserDefaults.standard.object(forKey: "muteSystemAudioWhileRecording") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(muteSystemAudioWhileRecording, forKey: "muteSystemAudioWhileRecording")
+            if !muteSystemAudioWhileRecording { SystemAudioMuter.shared.restore() }
+        }
+    }
     @Published var autoPasteEnabled: Bool = UserDefaults.standard.object(forKey: "autoPasteEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoPasteEnabled, forKey: "autoPasteEnabled") }
     }
@@ -254,6 +261,7 @@ class AudioCapture: NSObject, ObservableObject {
 
             startTime = Date()
             SoundEffect.playStart()
+            SystemAudioMuter.shared.duck()
 
             escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 if event.keyCode == 53 { self?.cancelRecording() }
@@ -305,6 +313,7 @@ class AudioCapture: NSObject, ObservableObject {
     }
 
     private func teardownCaptureSession() {
+        SystemAudioMuter.shared.restore()
         captureSession?.stopRunning()
         // Drain: дожидаемся блоков captureOutput, уже стоящих в очереди,
         // чтобы хвост записи дописался в файл до его освобождения.
