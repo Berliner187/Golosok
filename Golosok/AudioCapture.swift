@@ -598,41 +598,94 @@ class AudioCapture: NSObject, ObservableObject {
         if realAudioSecs >= 60.0 { durationFormatted = String(format: String(localized: "%.0f мин"), realAudioSecs / 60.0) }
         else { durationFormatted = String(format: String(localized: "%.0f сек"), realAudioSecs.rounded()) }
         
-        let chunkSizeInSeconds: Double = 25.0
-        let framesPerChunk = AVAudioFrameCount(chunkSizeInSeconds * sampleRate)
-        let totalChunks = max(1, Int(ceil(Double(totalFrames) / Double(framesPerChunk))))
-        
+        let activeModel = ModelStore.shared.model(named: ModelStore.shared.activeModelID)
+        let isWhisper = activeModel.map { !$0.isBundled } ?? false
+
         var accumulatedText: [String] = []
         var accumulatedWords: [TimedWord] = []
-        let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-        
-        for chunkIndex in 0..<totalChunks {
-            autoreleasepool {
-                let startFrame = Int64(chunkIndex) * Int64(framesPerChunk)
-                let frameCountToRead = min(framesPerChunk, AVAudioFrameCount(totalFrames - startFrame))
-                
-                inputFile.framePosition = startFrame
-                guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: inputFile.processingFormat, frameCapacity: frameCountToRead) else { return }
-                try? inputFile.read(into: pcmBuffer, frameCount: frameCountToRead)
-                
-                let chunkWavURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_chunk_\(chunkIndex).wav")
-                if writeBufferToWav(buffer: pcmBuffer, targetFormat: targetFormat, outputURL: chunkWavURL) {
-                    let chunkResult = runCLIOnWav(wavURL: chunkWavURL)
-                    let chunkText = chunkResult.text
-                    if !chunkText.isEmpty && chunkText != String(localized: "Речь не распознана") { accumulatedText.append(chunkText) }
-                    let chunkStart = Double(chunkIndex) * chunkSizeInSeconds
-                    for word in chunkResult.words {
-                        accumulatedWords.append(TimedWord(text: word.text, start: word.start + chunkStart, end: word.end + chunkStart))
+
+        if isWhisper {
+            if isFileImport {
+                let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
+                let overall = Double(context.index - 1) / Double(context.total)
+                OverlayPanelPresenter.showProcessing(progress: overall, file: context)
+            }
+            let whisperTempURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_whisper_full.wav")
+            let needsConvert = inputFile.processingFormat.sampleRate != 16000 || inputFile.processingFormat.channelCount != 1
+            let targetURL: URL
+            if needsConvert {
+                let ok = convertAudioTo16kHzWav(inputURL: sourceURL, outputURL: whisperTempURL)
+                targetURL = ok ? whisperTempURL : sourceURL
+            } else {
+                targetURL = sourceURL
+            }
+            let result = runCLIOnWav(wavURL: targetURL, onProgress: isFileImport ? { p in
+                let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
+                let overall = (Double(context.index - 1) + p) / Double(context.total)
+                OverlayPanelPresenter.showProcessing(progress: overall, file: context)
+            } : nil)
+            if needsConvert { try? FileManager.default.removeItem(at: whisperTempURL) }
+            if !result.text.isEmpty && result.text != String(localized: "Речь не распознана") {
+                accumulatedText.append(result.text)
+            }
+            accumulatedWords = result.words
+            if isFileImport {
+                let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
+                let overall = Double(context.index) / Double(context.total)
+                OverlayPanelPresenter.showProcessing(progress: overall, file: context)
+            }
+        } else {
+            let maxChunkSeconds: Double = 25.0
+            let minChunkSeconds: Double = 20.0
+            let maxFramesPerChunk = AVAudioFramePosition(maxChunkSeconds * sampleRate)
+            let minFramesPerChunk = AVAudioFramePosition(minChunkSeconds * sampleRate)
+            let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+
+            var startFrame: AVAudioFramePosition = 0
+            var chunkIndex = 0
+            while startFrame < totalFrames {
+                autoreleasepool {
+                    let remaining = totalFrames - startFrame
+                    let endFrame: AVAudioFramePosition
+                    if remaining <= maxFramesPerChunk {
+                        endFrame = totalFrames
+                    } else {
+                        // Режем по самой тихой паузе в окне 20–25 с, но строго не длиннее 25 с.
+                        let searchStart = startFrame + minFramesPerChunk
+                        let searchEnd = startFrame + maxFramesPerChunk
+                        endFrame = findQuietestSplitFrame(in: inputFile, from: searchStart, to: searchEnd, sampleRate: sampleRate)
                     }
-                    try? FileManager.default.removeItem(at: chunkWavURL)
-                }
-                
-                if isFileImport {
-                    // Общий прогресс по всей очереди: кольцо идёт плавно через все файлы.
-                    let fileProgress = Double(chunkIndex + 1) / Double(totalChunks)
-                    let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
-                    let overall = (Double(context.index - 1) + fileProgress) / Double(context.total)
-                    OverlayPanelPresenter.showProcessing(progress: overall, file: context)
+                    let frameCountToRead = AVAudioFrameCount(max(1, endFrame - startFrame))
+
+                    inputFile.framePosition = startFrame
+                    guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: inputFile.processingFormat, frameCapacity: frameCountToRead) else {
+                        startFrame = endFrame
+                        chunkIndex += 1
+                        return
+                    }
+                    try? inputFile.read(into: pcmBuffer, frameCount: frameCountToRead)
+
+                    let chunkWavURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_chunk_\(chunkIndex).wav")
+                    if writeBufferToWav(buffer: pcmBuffer, targetFormat: targetFormat, outputURL: chunkWavURL) {
+                        let chunkResult = runCLIOnWav(wavURL: chunkWavURL)
+                        let chunkText = chunkResult.text
+                        if !chunkText.isEmpty && chunkText != String(localized: "Речь не распознана") { accumulatedText.append(chunkText) }
+                        let chunkStart = Double(startFrame) / sampleRate
+                        for word in chunkResult.words {
+                            accumulatedWords.append(TimedWord(text: word.text, start: word.start + chunkStart, end: word.end + chunkStart))
+                        }
+                        try? FileManager.default.removeItem(at: chunkWavURL)
+                    }
+
+                    if isFileImport {
+                        // Общий прогресс по всей очереди: кольцо идёт плавно через все файлы.
+                        let fileProgress = Double(endFrame) / Double(max(1, totalFrames))
+                        let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
+                        let overall = (Double(context.index - 1) + fileProgress) / Double(context.total)
+                        OverlayPanelPresenter.showProcessing(progress: overall, file: context)
+                    }
+                    startFrame = endFrame
+                    chunkIndex += 1
                 }
             }
         }
@@ -965,6 +1018,41 @@ class AudioCapture: NSObject, ObservableObject {
         do { audioPlayer = try AVAudioPlayer(contentsOf: fileURL); audioPlayer?.play(); playingItemId = item.id; isPlayerPlaying = true } catch {}
     }
     
+    private func findQuietestSplitFrame(in file: AVAudioFile, from minFrame: AVAudioFramePosition, to maxFrame: AVAudioFramePosition, sampleRate: Double) -> AVAudioFramePosition {
+        let searchFrames = AVAudioFrameCount(max(0, maxFrame - minFrame))
+        guard searchFrames > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: searchFrames) else {
+            return maxFrame
+        }
+        file.framePosition = minFrame
+        do {
+            try file.read(into: buffer, frameCount: searchFrames)
+        } catch {
+            return maxFrame
+        }
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else {
+            return maxFrame
+        }
+        let windowSize = max(1, Int(0.05 * sampleRate))
+        let total = Int(buffer.frameLength)
+        var bestMid = total
+        var minEnergy = Double.greatestFiniteMagnitude
+        var offset = 0
+        while offset + windowSize <= total {
+            var energy = 0.0
+            for i in offset..<(offset + windowSize) {
+                let s = Double(samples[i])
+                energy += s * s
+            }
+            if energy < minEnergy {
+                minEnergy = energy
+                bestMid = offset + windowSize / 2
+            }
+            offset += windowSize
+        }
+        return min(maxFrame, minFrame + AVAudioFramePosition(bestMid))
+    }
+
     private func writeBufferToWav(buffer: AVAudioPCMBuffer, targetFormat: AVAudioFormat, outputURL: URL) -> Bool {
         do {
             if FileManager.default.fileExists(atPath: outputURL.path) { try FileManager.default.removeItem(at: outputURL) }
@@ -974,7 +1062,7 @@ class AudioCapture: NSObject, ObservableObject {
         } catch { return false }
     }
     
-    private func runCLIOnWav(wavURL: URL) -> (text: String, words: [TimedWord]) {
+    private func runCLIOnWav(wavURL: URL, onProgress: ((Double) -> Void)? = nil) -> (text: String, words: [TimedWord]) {
         let store = ModelStore.shared
         guard let model = store.model(named: store.activeModelID) else { return ("", []) }
         if model.isBundled {
@@ -997,7 +1085,33 @@ class AudioCapture: NSObject, ObservableObject {
                 AppLogger.shared.error("Recognition", "whisper-cli или модель \(model.id) не найдены", details: model.id)
                 return ("", [])
             }
-            let output = runCLIProcess(cliPath, arguments: ["-m", modelPath, "-f", wavURL.path, "-l", model.languageCode, "-nt", "-ojf"])
+            var args = ["-m", modelPath, "-f", wavURL.path, "-l", model.languageCode, "-nt", "-ojf"]
+            var lastPct = -1
+            var stderrBuffer = ""
+            let progressRegex = try? NSRegularExpression(pattern: #"(?i)progress\s*=\s*(\d{1,3})\s*%"#)
+            let stderrHandler: ((String) -> Void)?
+            if let onProgress {
+                args.append("-pp")
+                stderrHandler = { chunk in
+                    stderrBuffer += chunk
+                    let lines = stderrBuffer.components(separatedBy: CharacterSet.newlines)
+                    stderrBuffer = lines.last ?? ""
+                    for line in lines.dropLast() {
+                        guard let regex = progressRegex else { continue }
+                        let ns = line as NSString
+                        if let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+                           m.numberOfRanges == 2,
+                           let pct = Int(ns.substring(with: m.range(at: 1))),
+                           pct != lastPct {
+                            lastPct = pct
+                            onProgress(min(1.0, max(0.0, Double(pct) / 100.0)))
+                        }
+                    }
+                }
+            } else {
+                stderrHandler = nil
+            }
+            let output = runCLIProcess(cliPath, arguments: args, onStderrChunk: stderrHandler)
             let parts = output.components(separatedBy: .newlines)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty && !$0.hasPrefix("[") && !$0.lowercased().hasPrefix("whisper") }
@@ -1149,20 +1263,40 @@ class AudioCapture: NSObject, ObservableObject {
         return result
     }
 
-    private func runCLIProcess(_ executable: String, arguments: [String]) -> String {
+    private func runCLIProcess(_ executable: String, arguments: [String], onStderrChunk: ((String) -> Void)? = nil) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         let outputPipe = Pipe()
         process.standardOutput = outputPipe
-        process.standardError = FileHandle.nullDevice
+        let errorPipe: Pipe?
+        if let onStderrChunk {
+            let pipe = Pipe()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                } else if let text = String(data: chunk, encoding: .utf8) {
+                    onStderrChunk(text)
+                }
+            }
+            process.standardError = pipe
+            errorPipe = pipe
+        } else {
+            process.standardError = FileHandle.nullDevice
+            errorPipe = nil
+        }
         do {
             try process.run()
             // Читаем до waitUntilExit(): иначе при большом выводе процесс блокируется на записи в pipe.
             let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            errorPipe?.fileHandleForReading.readabilityHandler = nil
             return String(data: data, encoding: .utf8) ?? ""
-        } catch { return "" }
+        } catch {
+            errorPipe?.fileHandleForReading.readabilityHandler = nil
+            return ""
+        }
     }
     
     private func pasteToActiveApp() {
