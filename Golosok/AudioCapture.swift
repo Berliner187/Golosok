@@ -22,6 +22,52 @@ struct UpdateInfo: Codable {
     let url: URL
 }
 
+/// Настройки поведения аудиозахвата и приложения, изолированные от состояния записи/истории.
+final class AudioPreferencesStore: ObservableObject {
+    static let shared = AudioPreferencesStore()
+
+    @Published var soundEnabled: Bool = UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
+    }
+    /// Заглушать системный звук (музыку, видео) на время записи. По умолчанию выключено.
+    @Published var muteSystemAudioWhileRecording: Bool = UserDefaults.standard.object(forKey: "muteSystemAudioWhileRecording") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(muteSystemAudioWhileRecording, forKey: "muteSystemAudioWhileRecording")
+            if !muteSystemAudioWhileRecording { SystemAudioMuter.shared.restore() }
+        }
+    }
+    @Published var autoPasteEnabled: Bool = UserDefaults.standard.object(forKey: "autoPasteEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoPasteEnabled, forKey: "autoPasteEnabled") }
+    }
+    @Published var analyticsEnabled: Bool = UserDefaults.standard.object(forKey: "analyticsEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(analyticsEnabled, forKey: "analyticsEnabled") }
+    }
+    @Published var launchAtLoginEnabled: Bool = UserDefaults.standard.bool(forKey: "launchAtLoginEnabled") {
+        didSet {
+            UserDefaults.standard.set(launchAtLoginEnabled, forKey: "launchAtLoginEnabled")
+            setLaunchAtLogin(enabled: launchAtLoginEnabled)
+        }
+    }
+    @Published var autoOpenNoteEnabled: Bool = UserDefaults.standard.object(forKey: "autoOpenNoteEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoOpenNoteEnabled, forKey: "autoOpenNoteEnabled") }
+    }
+
+    private init() {
+        if UserDefaults.standard.object(forKey: "analyticsEnabled") == nil {
+            UserDefaults.standard.set(true, forKey: "analyticsEnabled")
+        }
+    }
+
+    private func setLaunchAtLogin(enabled: Bool) {
+        if #available(macOS 13.0, *) {
+            do {
+                if enabled { try SMAppService.mainApp.register() }
+                else { try SMAppService.mainApp.unregister() }
+            } catch {}
+        }
+    }
+}
+
 struct TranscriptionItem: Identifiable, Codable, Hashable {
     var id = UUID()
     let date: String
@@ -115,31 +161,29 @@ class AudioCapture: NSObject, ObservableObject {
 
     private var meterSamples: [Float] = Array(repeating: 0.15, count: 18)
 
-    @Published var soundEnabled: Bool = UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
+    var soundEnabled: Bool {
+        get { AudioPreferencesStore.shared.soundEnabled }
+        set { AudioPreferencesStore.shared.soundEnabled = newValue }
     }
-    /// Заглушать системный звук (музыку, видео) на время записи. По умолчанию выключено.
-    @Published var muteSystemAudioWhileRecording: Bool = UserDefaults.standard.object(forKey: "muteSystemAudioWhileRecording") as? Bool ?? false {
-        didSet {
-            UserDefaults.standard.set(muteSystemAudioWhileRecording, forKey: "muteSystemAudioWhileRecording")
-            if !muteSystemAudioWhileRecording { SystemAudioMuter.shared.restore() }
-        }
+    var muteSystemAudioWhileRecording: Bool {
+        get { AudioPreferencesStore.shared.muteSystemAudioWhileRecording }
+        set { AudioPreferencesStore.shared.muteSystemAudioWhileRecording = newValue }
     }
-    @Published var autoPasteEnabled: Bool = UserDefaults.standard.object(forKey: "autoPasteEnabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(autoPasteEnabled, forKey: "autoPasteEnabled") }
+    var autoPasteEnabled: Bool {
+        get { AudioPreferencesStore.shared.autoPasteEnabled }
+        set { AudioPreferencesStore.shared.autoPasteEnabled = newValue }
     }
-    @Published var analyticsEnabled: Bool = UserDefaults.standard.object(forKey: "analyticsEnabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(analyticsEnabled, forKey: "analyticsEnabled") }
+    var analyticsEnabled: Bool {
+        get { AudioPreferencesStore.shared.analyticsEnabled }
+        set { AudioPreferencesStore.shared.analyticsEnabled = newValue }
     }
-    @Published var launchAtLoginEnabled: Bool = UserDefaults.standard.bool(forKey: "launchAtLoginEnabled") {
-        didSet {
-            UserDefaults.standard.set(launchAtLoginEnabled, forKey: "launchAtLoginEnabled")
-            setLaunchAtLogin(enabled: launchAtLoginEnabled)
-        }
+    var launchAtLoginEnabled: Bool {
+        get { AudioPreferencesStore.shared.launchAtLoginEnabled }
+        set { AudioPreferencesStore.shared.launchAtLoginEnabled = newValue }
     }
-    
-    @Published var autoOpenNoteEnabled: Bool = UserDefaults.standard.object(forKey: "autoOpenNoteEnabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(autoOpenNoteEnabled, forKey: "autoOpenNoteEnabled") }
+    var autoOpenNoteEnabled: Bool {
+        get { AudioPreferencesStore.shared.autoOpenNoteEnabled }
+        set { AudioPreferencesStore.shared.autoOpenNoteEnabled = newValue }
     }
     
     @Published var history: [TranscriptionItem] = [] {
@@ -157,10 +201,7 @@ class AudioCapture: NSObject, ObservableObject {
     override init() {
         super.init()
         captureQueue.setSpecific(key: captureQueueKey, value: ())
-        
-        if UserDefaults.standard.object(forKey: "analyticsEnabled") == nil {
-            self.analyticsEnabled = true
-        }
+        _ = AudioPreferencesStore.shared
 
         let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         if let lastActive = UserDefaults.standard.string(forKey: "lastActiveVersion"), lastActive != currentVer {
@@ -197,15 +238,6 @@ class AudioCapture: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
             guard let self else { return }
             DashboardStatsStore.shared.refresh(history: self.history)
-        }
-    }
-
-    private func setLaunchAtLogin(enabled: Bool) {
-        if #available(macOS 13.0, *) {
-            do {
-                if enabled { try SMAppService.mainApp.register() }
-                else { try SMAppService.mainApp.unregister() }
-            } catch {}
         }
     }
     
@@ -1126,8 +1158,9 @@ class AudioCapture: NSObject, ObservableObject {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
-            process.waitUntilExit()
+            // Читаем до waitUntilExit(): иначе при большом выводе процесс блокируется на записи в pipe.
             let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             return String(data: data, encoding: .utf8) ?? ""
         } catch { return "" }
     }

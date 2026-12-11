@@ -62,7 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct GolosokApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @ObservedObject var audioCapture = AudioCapture.shared
     @ObservedObject var theme = ThemeSettings.shared
     @StateObject private var updater = AppUpdater()
 
@@ -116,30 +115,7 @@ struct GolosokApp: App {
         .defaultSize(width: 990, height: 710)
         
         MenuBarExtra(content: {
-            Button("Скопировать последнюю запись") {
-                if let last = audioCapture.history.first?.text {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(last, forType: .string)
-                }
-            }
-            .disabled(audioCapture.history.isEmpty)
-            
-            Divider()
-            
-            Button("Транскрибировать аудиофайл...") {
-                AudioCapture.shared.importAndTranscribeFile()
-            }
-            
-            Button("Развернуть Голосок") {
-                NSApp.activate(ignoringOtherApps: true)
-                if let window = NSApplication.shared.windows.first {
-                    window.makeKeyAndOrderFront(nil)
-                }
-            }
-            
-            Divider()
-            
-            Button("Завершить") { NSApplication.shared.terminate(nil) }
+            MenuBarMenuContent()
         }, label: {
             Image(nsImage: Self.menuBarIcon)
         })
@@ -150,19 +126,74 @@ struct GolosokApp: App {
     /// dot — into a fixed canvas at a controlled size instead.
     private static let menuBarIcon: NSImage = {
         let canvas = NSSize(width: 22, height: 22)
-        let diameter: CGFloat = 18
+        let radius: CGFloat = 8.6
+        let count = 140
+        let golden = Double.pi * (3 - 5.0.squareRoot())
+        let pitch = 0.38, yaw = 0.6
+        let cp = cos(pitch), sp = sin(pitch)
+        let ca = cos(yaw), sa = sin(yaw)
+        let alphas: [CGFloat] = [0.22, 0.40, 0.65, 1.0]
+
         let image = NSImage(size: canvas, flipped: false) { rect in
-            let circle = NSRect(
-                x: rect.midX - diameter / 2,
-                y: rect.midY - diameter / 2,
-                width: diameter,
-                height: diameter
-            )
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: circle).fill()
+            let layers = (0..<4).map { _ in NSBezierPath() }
+            for i in 0..<count {
+                let y = 1 - 2 * (Double(i) + 0.5) / Double(count)
+                let r = (1 - y * y).squareRoot()
+                let a = golden * Double(i)
+                let x = cos(a) * r, z = sin(a) * r
+
+                // Поворот: сначала вокруг вертикали (yaw), затем наклон (pitch) — как в SphereOrb.
+                let x1 = x * ca + z * sa
+                let z1 = -x * sa + z * ca
+                let y2 = y * cp - z1 * sp
+                let z2 = y * sp + z1 * cp
+
+                let depth = (z2 + 1) / 2
+                let dia = CGFloat(0.7 + 0.9 * depth)
+                let px = rect.midX + CGFloat(x1) * radius
+                let py = rect.midY - CGFloat(y2) * radius
+                let bucket = min(3, Int(depth * 4))
+                layers[bucket].appendOval(in: NSRect(x: px - dia / 2, y: py - dia / 2,
+                                                     width: dia, height: dia))
+            }
+            for (i, path) in layers.enumerated() {
+                NSColor.black.withAlphaComponent(alphas[i]).setFill()
+                path.fill()
+            }
             return true
         }
         image.isTemplate = true
         return image
     }()
+}
+
+private struct MenuBarMenuContent: View {
+    @ObservedObject var audioCapture = AudioCapture.shared
+
+    var body: some View {
+        Button("Скопировать последнюю запись") {
+            if let last = audioCapture.history.first?.text {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(last, forType: .string)
+            }
+        }
+        .disabled(audioCapture.history.isEmpty)
+
+        Divider()
+
+        Button("Транскрибировать аудиофайл...") {
+            audioCapture.importAndTranscribeFile()
+        }
+
+        Button("Развернуть Голосок") {
+            NSApp.activate(ignoringOtherApps: true)
+            if let window = NSApplication.shared.windows.first {
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+
+        Divider()
+
+        Button("Завершить") { NSApplication.shared.terminate(nil) }
+    }
 }

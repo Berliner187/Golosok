@@ -142,6 +142,7 @@ final class AIProviderStore: ObservableObject {
     @Published var testOK = false
     @Published var installedModels: [String] = []
     @Published var isLoadingModels = false
+    @Published private(set) var appleLocalStatus: AppleLocalAIStatus
 
     private static let defaults = UserDefaults.standard
 
@@ -151,6 +152,14 @@ final class AIProviderStore: ObservableObject {
         baseURL = Self.defaults.string(forKey: "ai.baseURL") ?? initialPreset.baseURL
         model = Self.defaults.string(forKey: "ai.model") ?? initialPreset.defaultModel
         apiKey = KeyStore.get("ai.apiKey") ?? ""
+        appleLocalStatus = AppleLocalAI.status()
+    }
+
+    func refreshAppleLocalStatus() {
+        let fresh = AppleLocalAI.status()
+        if appleLocalStatus != fresh {
+            appleLocalStatus = fresh
+        }
     }
 
     var currentPreset: AIProviderPreset? {
@@ -173,7 +182,7 @@ final class AIProviderStore: ObservableObject {
             return true
         }
         if providerID == AppleLocalAI.presetID {
-            return AppleLocalAI.status() == .ready
+            return appleLocalStatus == .ready
         }
         return !baseURL.trimmingCharacters(in: .whitespaces).isEmpty
             && !model.trimmingCharacters(in: .whitespaces).isEmpty
@@ -189,6 +198,8 @@ final class AIProviderStore: ObservableObject {
         installedModels = []
         if preset.id == "ollama" {
             refreshModels()
+        } else if preset.id == AppleLocalAI.presetID {
+            refreshAppleLocalStatus()
         }
         AppLogger.shared.info("AI", "Выбран провайдер \(preset.name)", details: preset.baseURL)
     }
@@ -212,18 +223,9 @@ final class AIProviderStore: ObservableObject {
     }
 
     func testConnection() {
-        guard isConfigured else {
-            testOK = false
-            testResult = currentPreset?.isProxy == true ? String(localized: "Подключите аккаунт") : String(localized: "Заполните baseURL и модель")
-            return
-        }
-        if currentPreset?.isProxy == true {
-            testOK = true
-            testResult = String(localized: "Сервер доступен через аккаунт")
-            return
-        }
         if providerID == AppleLocalAI.presetID {
-            let appleStatus = AppleLocalAI.status()
+            refreshAppleLocalStatus()
+            let appleStatus = appleLocalStatus
             switch appleStatus {
             case .ready:
                 #if canImport(FoundationModels)
@@ -253,6 +255,16 @@ final class AIProviderStore: ObservableObject {
                 testResult = appleStatus.title
                 return
             }
+        }
+        guard isConfigured else {
+            testOK = false
+            testResult = currentPreset?.isProxy == true ? String(localized: "Подключите аккаунт") : String(localized: "Заполните baseURL и модель")
+            return
+        }
+        if currentPreset?.isProxy == true {
+            testOK = true
+            testResult = String(localized: "Сервер доступен через аккаунт")
+            return
         }
         isTesting = true
         testResult = nil

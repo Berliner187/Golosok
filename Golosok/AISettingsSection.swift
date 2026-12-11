@@ -154,7 +154,7 @@ struct AIProviderSection: View {
                 Image(systemName: AppleLocalAI.isSupported ? "cpu.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(AppleLocalAI.isSupported ? Color(hex: "#10B981") : .uiEmber)
-                Text(AppleLocalAI.status().title)
+                Text(store.appleLocalStatus.title)
                     .font(UIStyleFont.body(size: 12, weight: .medium))
                     .foregroundColor(.uiInk)
             }
@@ -182,6 +182,12 @@ struct AIProviderSection: View {
                 }
                 Spacer()
             }
+        }
+        .onAppear {
+            store.refreshAppleLocalStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.refreshAppleLocalStatus()
         }
     }
 

@@ -65,18 +65,10 @@ import FoundationModels
 final class AppleLocalAIService: @unchecked Sendable {
     static let shared = AppleLocalAIService()
 
-    private let lock = NSLock()
-    private var session: LanguageModelSession?
-
     private init() {}
 
     private func makeSession() -> LanguageModelSession {
-        lock.lock()
-        defer { lock.unlock() }
-        if let session { return session }
-        let fresh = LanguageModelSession()
-        session = fresh
-        return fresh
+        LanguageModelSession()
     }
 
     /// Та же сигнатура, что у AIService.chat. Системная модель исторически

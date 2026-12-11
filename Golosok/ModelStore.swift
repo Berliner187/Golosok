@@ -53,6 +53,7 @@ final class ModelStore: NSObject, ObservableObject {
     @Published var downloadProgress: Double = 0
     @Published var downloadStatus = ""
     @Published var downloadFailed = false
+    @Published var failedModelID: String?
 
     private var session: URLSession?
     private var task: URLSessionDownloadTask?
@@ -98,13 +99,16 @@ final class ModelStore: NSObject, ObservableObject {
     func download(_ id: String) {
         guard let model = model(named: id), let url = model.downloadURL, !isDownloaded(id) else { return }
         downloadFailed = false
+        failedModelID = nil
         downloadStatus = "DownloadStatus.Connecting"
         downloadingID = id
         downloadProgress = 0
         AppLogger.shared.info("Models", "Начало скачивания модели", details: "\(id) — \(sizeMB(for: model))")
         Telemetry.shared.event("model_download_start", ["model_id": id, "model_size_mb": model.sizeMB])
-        task = session?.downloadTask(with: url)
-        task?.resume()
+        let newTask = session?.downloadTask(with: url)
+        newTask?.taskDescription = id
+        task = newTask
+        newTask?.resume()
     }
 
     private func sizeMB(for model: RecognitionModel) -> Int { model.sizeMB }
@@ -114,6 +118,8 @@ final class ModelStore: NSObject, ObservableObject {
         task = nil
         downloadingID = nil
         downloadStatus = ""
+        downloadFailed = false
+        failedModelID = nil
     }
 
     func remove(_ id: String) {
@@ -121,6 +127,10 @@ final class ModelStore: NSObject, ObservableObject {
         let path = modelsDir.appendingPathComponent(model.fileName).path
         if FileManager.default.fileExists(atPath: path) { try? FileManager.default.removeItem(atPath: path) }
         if activeModelID == id { activeModelID = RecognitionModel.russianGigaAM.id }
+        if failedModelID == id {
+            downloadFailed = false
+            failedModelID = nil
+        }
         objectWillChange.send()
     }
 }
@@ -138,9 +148,38 @@ extension ModelStore: URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let id = downloadingID
+        let id = downloadTask.taskDescription
         guard let id, let model = self.model(named: id), !model.isBundled else {
-            DispatchQueue.main.async { self.downloadingID = nil; self.downloadStatus = "" }
+            DispatchQueue.main.async {
+                self.downloadingID = nil
+                self.downloadStatus = ""
+                self.task = nil
+            }
+            return
+        }
+        if let httpResponse = downloadTask.response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            AppLogger.shared.error("Models", "Сервер вернул неуспешный HTTP-статус при скачивании", details: "\(id): HTTP \(httpResponse.statusCode)")
+            Telemetry.shared.event("model_download_failed", ["model_id": id, "error_stage": "http", "error_detail": "HTTP \(httpResponse.statusCode)"])
+            DispatchQueue.main.async {
+                self.downloadingID = nil
+                self.downloadStatus = "DownloadStatus.Failed"
+                self.downloadFailed = true
+                self.failedModelID = id
+                self.task = nil
+            }
+            return
+        }
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? Int64) ?? 0
+        guard fileSize >= 1_000_000 else {
+            AppLogger.shared.error("Models", "Скачанный файл модели слишком мал", details: "\(id): \(fileSize) байт")
+            Telemetry.shared.event("model_download_failed", ["model_id": id, "error_stage": "size", "error_detail": "\(fileSize)"])
+            DispatchQueue.main.async {
+                self.downloadingID = nil
+                self.downloadStatus = "DownloadStatus.Failed"
+                self.downloadFailed = true
+                self.failedModelID = id
+                self.task = nil
+            }
             return
         }
         do {
@@ -153,6 +192,9 @@ extension ModelStore: URLSessionDownloadDelegate {
             DispatchQueue.main.async {
                 self.downloadingID = nil
                 self.downloadStatus = "DownloadStatus.Ready"
+                self.downloadFailed = false
+                self.failedModelID = nil
+                self.task = nil
             }
         } catch {
             AppLogger.shared.error("Models", "Ошибка сохранения модели", details: "\(id): \(error.localizedDescription)")
@@ -161,19 +203,35 @@ extension ModelStore: URLSessionDownloadDelegate {
                 self.downloadingID = nil
                 self.downloadStatus = "DownloadStatus.Failed"
                 self.downloadFailed = true
+                self.failedModelID = id
+                self.task = nil
             }
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard error != nil else { return }
-        let id = downloadingID
-        AppLogger.shared.error("Models", "Скачивание модели прервано", details: "\(id ?? "?") — \(error?.localizedDescription ?? "ошибка")")
-        Telemetry.shared.event("model_download_failed", ["model_id": id ?? "?", "error_stage": "network", "error_detail": error?.localizedDescription ?? ""])
+        guard let error else { return }
+        let id = task.taskDescription
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            AppLogger.shared.info("Models", "Скачивание модели отменено", details: id ?? "?")
+            DispatchQueue.main.async {
+                if self.task === task || self.downloadingID == id {
+                    self.downloadingID = nil
+                    self.downloadStatus = ""
+                    self.task = nil
+                }
+            }
+            return
+        }
+        AppLogger.shared.error("Models", "Скачивание модели прервано", details: "\(id ?? "?") — \(error.localizedDescription)")
+        Telemetry.shared.event("model_download_failed", ["model_id": id ?? "?", "error_stage": "network", "error_detail": error.localizedDescription])
         DispatchQueue.main.async {
             self.downloadingID = nil
             self.downloadStatus = "DownloadStatus.Failed"
             self.downloadFailed = true
+            self.failedModelID = id
+            self.task = nil
         }
     }
 }

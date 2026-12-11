@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var audioCapture = AudioCapture.shared
+    @ObservedObject var prefs = AudioPreferencesStore.shared
     @ObservedObject var microphones = MicrophoneStore.shared
     @ObservedObject var permissions = PermissionManager.shared
     @ObservedObject var language = LanguageSettings.shared
@@ -89,7 +89,7 @@ struct SettingsView: View {
                                     .foregroundColor(.uiMidGray)
                             }
                             Spacer()
-                            Toggle("", isOn: $audioCapture.launchAtLoginEnabled)
+                            Toggle("", isOn: $prefs.launchAtLoginEnabled)
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
@@ -120,7 +120,7 @@ struct SettingsView: View {
                             Spacer()
                             
                             if permissions.isAccessibilityGranted {
-                                Toggle("", isOn: $audioCapture.autoPasteEnabled)
+                                Toggle("", isOn: $prefs.autoPasteEnabled)
                                     .labelsHidden()
                                     .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                             } else {
@@ -142,7 +142,7 @@ struct SettingsView: View {
                                     .foregroundColor(.uiMidGray)
                             }
                             Spacer()
-                            Toggle("", isOn: $audioCapture.autoOpenNoteEnabled)
+                            Toggle("", isOn: $prefs.autoOpenNoteEnabled)
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
@@ -159,7 +159,7 @@ struct SettingsView: View {
                                     .foregroundColor(.uiMidGray)
                             }
                             Spacer()
-                            Toggle("", isOn: $audioCapture.analyticsEnabled)
+                            Toggle("", isOn: $prefs.analyticsEnabled)
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
@@ -177,7 +177,7 @@ struct SettingsView: View {
                                     .foregroundColor(.uiMidGray)
                             }
                             Spacer()
-                            Toggle("", isOn: $audioCapture.soundEnabled)
+                            Toggle("", isOn: $prefs.soundEnabled)
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
@@ -195,7 +195,7 @@ struct SettingsView: View {
                                     .foregroundColor(.uiMidGray)
                             }
                             Spacer()
-                            Toggle("", isOn: $audioCapture.muteSystemAudioWhileRecording)
+                            Toggle("", isOn: $prefs.muteSystemAudioWhileRecording)
                                 .labelsHidden()
                                 .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
                         }
@@ -434,7 +434,7 @@ HStack {
         .alert("Стереть всю историю?", isPresented: $showingClearHistoryAlert) {
             Button("Отмена", role: .cancel) { }
             Button("Стереть", role: .destructive) {
-                audioCapture.clearAllHistory()
+                AudioCapture.shared.clearAllHistory()
             }
         } message: { Text("Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить.") }
         }
@@ -469,6 +469,11 @@ struct ActiveModelStatusRow: View {
                         .foregroundColor(.uiMidGray)
                     UIOutlineButton(title: "Удалить") { models.remove(active.id) }
                 } else {
+                    if models.downloadFailed, models.failedModelID == active.id {
+                        Text(LocalizedStringKey(models.downloadStatus))
+                            .font(UIStyleFont.body(size: 11, weight: .regular))
+                            .foregroundColor(.red)
+                    }
                     UIOutlineButton(title: "Скачать") { models.download(active.id) }
                 }
             }
