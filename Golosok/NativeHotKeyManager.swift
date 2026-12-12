@@ -16,8 +16,10 @@ enum HotKeyMode: String, CaseIterable, Identifiable {
 @MainActor
 final class NativeHotKeyManager {
     static let shared = NativeHotKeyManager()
+    private let hotKeyID = EventHotKeyID(signature: OSType(0x474C534B), id: 1)
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
+    private(set) var isPressed = false
 
     var onHotKeyPressed: (@MainActor () -> Void)?
     var onHotKeyReleased: (@MainActor () -> Void)?
@@ -28,18 +30,37 @@ final class NativeHotKeyManager {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
         ]
         InstallEventHandler(GetApplicationEventTarget(), { (_, eventRef, _) -> OSStatus in
-            guard let eventRef else { return noErr }
-            let eventKind = GetEventKind(eventRef)
-            Task { @MainActor in
-                let manager = NativeHotKeyManager.shared
-                switch eventKind {
-                case UInt32(kEventHotKeyPressed): manager.onHotKeyPressed?()
-                case UInt32(kEventHotKeyReleased): manager.onHotKeyReleased?()
-                default: break
-                }
+            guard let eventRef, Thread.isMainThread else { return OSStatus(eventNotHandledErr) }
+            var eventID = EventHotKeyID()
+            guard GetEventParameter(eventRef, EventParamName(kEventParamDirectObject),
+                                    EventParamType(typeEventHotKeyID), nil,
+                                    MemoryLayout<EventHotKeyID>.size, nil, &eventID) == noErr else {
+                return OSStatus(eventNotHandledErr)
             }
-            return noErr
+            let eventKind = GetEventKind(eventRef)
+            // Обрабатываем события в порядке доставки Carbon, включая быстрые пары нажатий.
+            return MainActor.assumeIsolated { [eventID] in
+                let manager = NativeHotKeyManager.shared
+                guard manager.hotKeyRef != nil, eventID.signature == manager.hotKeyID.signature,
+                      eventID.id == manager.hotKeyID.id else { return OSStatus(eventNotHandledErr) }
+                switch eventKind {
+                case UInt32(kEventHotKeyPressed):
+                    guard !manager.isPressed else { return noErr }
+                    manager.isPressed = true
+                    manager.onHotKeyPressed?()
+                case UInt32(kEventHotKeyReleased):
+                    manager.releaseIfPressed()
+                default: return OSStatus(eventNotHandledErr)
+                }
+                return noErr
+            }
         }, 2, &eventTypes, nil, &eventHandlerRef)
+    }
+
+    private func releaseIfPressed() {
+        guard isPressed else { return }
+        isPressed = false
+        onHotKeyReleased?()
     }
 
     var keyCode: UInt32 {
@@ -59,7 +80,6 @@ final class NativeHotKeyManager {
 
     func register() {
         unregister()
-        let hotKeyID = EventHotKeyID(signature: OSType(0x474C534B), id: 1)
         let status = RegisterEventHotKey(keyCode, modifierFlags, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
         if status != noErr {
             AppLogger.shared.error("HotKey", "Не удалось зарегистрировать горячую клавишу", details: "status \(status), комбинация \(displayName())")
@@ -71,9 +91,9 @@ final class NativeHotKeyManager {
     }
 
     func setHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
-        let hotKeyID = EventHotKeyID(signature: OSType(0x474C534B), id: 1)
+        let probeID = EventHotKeyID(signature: hotKeyID.signature, id: 0)
         var testRef: EventHotKeyRef?
-        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &testRef)
+        let status = RegisterEventHotKey(keyCode, modifiers, probeID, GetApplicationEventTarget(), 0, &testRef)
         if status != noErr { return false }
         UnregisterEventHotKey(testRef!)
         self.keyCode = keyCode
@@ -87,6 +107,7 @@ final class NativeHotKeyManager {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
         }
+        releaseIfPressed()
     }
 
     func displayName() -> String {

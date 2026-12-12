@@ -7,145 +7,160 @@ struct AIProviderSection: View {
     @ObservedObject var store = AIProviderStore.shared
     @ObservedObject var account = AccountStore.shared
 
-    private var byoPresets: [AIProviderPreset] {
-        AIProviderPresets.all.filter { !$0.isProxy }
+    private var cloudPresets: [AIProviderPreset] {
+        AIProviderPresets.all.filter(\.needsKey)
     }
-    private var proxyPreset: AIProviderPreset? {
-        AIProviderPresets.all.first { $0.isProxy }
+
+    private var localPresets: [AIProviderPreset] {
+        AIProviderPresets.all.filter { !$0.needsKey && !$0.isProxy }
     }
-    private var isProxySelected: Bool {
-        store.currentPreset?.isProxy == true
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 152), spacing: 8)]
     }
 
     var body: some View {
         UICard {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 Text("ИИ-ПРОВАЙДЕР")
-                    .font(UIStyleFont.body(size: 11, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundColor(.uiMidGray)
+                    .font(UIStyleFont.display(size: 20))
+                    .foregroundStyle(Color.uiInk)
+                    .accessibilityAddTraits(.isHeader)
 
-                Text(LocalizedStringKey("BYO-ключ. Транскрипция уходит напрямую в ваш OpenAI-совместимый сервис — Голосок не выступает оператором данных."))
-                    .font(UIStyleFont.body(size: 11, weight: .regular))
-                    .foregroundColor(.uiMidGray)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(byoPresets) { preset in
-                        PresetChip(preset: preset, isSelected: store.providerID == preset.id) {
-                            store.apply(preset)
-                        }
-                    }
-                }
-
-                if let proxy = proxyPreset {
+                if let proxy = AIProviderPresets.all.first(where: \.isProxy) {
                     proxyCard(proxy)
                 }
 
-                if isProxySelected {
-                    Text(LocalizedStringKey("Авторизуйтесь на сайте, скопируйте токен авторизации и вставьте его в раздел Аккаунт ниже для активации. Запросы отправляются через наш сервер."))
-                        .font(UIStyleFont.body(size: 11, weight: .regular))
-                        .foregroundColor(.uiMidGray)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                providerGroup("Свой API-ключ", presets: cloudPresets)
+                providerGroup("На этом Mac", presets: localPresets)
+                providerConfiguration
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
-                    HStack(spacing: 8) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.uiMidGray)
-                        Text("Модель выбирается на сайте — по подписке.")
-                            .font(UIStyleFont.body(size: 12, weight: .regular))
-                            .foregroundColor(.uiMidGray)
-                    }
-                } else if store.providerID == AppleLocalAI.presetID {
-                    appleLocalBlock
-                } else {
-                    AIInputField(title: "Base URL", text: $store.baseURL, placeholder: "https://api.openai.com/v1")
-                    AIInputField(title: "API-ключ", text: $store.apiKey, placeholder: "sk-…", isSecure: true)
+    private func providerGroup(_ title: LocalizedStringKey, presets: [AIProviderPreset]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(UIStyleFont.body(size: 11, weight: .semibold))
+                .foregroundStyle(Color.uiMidGray)
+                .accessibilityAddTraits(.isHeader)
 
-                    if store.providerID == "ollama" {
-                        ollamaModelField
-                    } else {
-                        AIInputField(title: "Модель", text: $store.model, placeholder: "gpt-4o-mini")
-                    }
-
-                    HStack(spacing: 10) {
-                        UIOutlineButton(title: "Проверить") {
-                            store.testConnection()
-                        }
-                        .disabled(store.isTesting)
-
-                        if store.isTesting {
-                            ProgressView().controlSize(.small)
-                        }
-
-                        if let result = store.testResult {
-                            Text(result)
-                                .font(UIStyleFont.body(size: 12, weight: .medium))
-                                .foregroundColor(store.testOK ? Color(hex: "#10B981") : .uiEmber)
-                                .lineLimit(2)
-                        }
-                        Spacer()
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(presets) { preset in
+                    ProviderCard(preset: preset, isSelected: store.providerID == preset.id) {
+                        store.apply(preset)
                     }
                 }
+            }
+        }
+    }
+
+    private var providerConfiguration: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if store.currentPreset?.isProxy == true {
+                if !account.isConnected {
+                    Text("Авторизуйтесь на сайте, скопируйте токен авторизации и вставьте его в раздел Аккаунт ниже для активации. Запросы отправляются через наш сервер.")
+                }
+                Text("Модель выбирается на сайте — по подписке.")
+            } else if store.providerID == AppleLocalAI.presetID {
+                appleLocalBlock
+            } else {
+                if let preset = store.currentPreset {
+                    Text(LocalizedStringKey(preset.name))
+                        .font(UIStyleFont.display(size: 15))
+                        .foregroundStyle(Color.uiInk)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if store.currentPreset?.needsKey == true {
+                    Text("Текст расшифровки отправляется напрямую выбранному провайдеру.")
+                }
+                AIInputField(title: "Base URL", text: $store.baseURL, placeholder: store.currentPreset?.baseURL ?? "")
+                if store.providerID == "ollama" {
+                    ollamaModelField
+                } else {
+                    AIInputField(title: "Модель", text: $store.model, placeholder: store.currentPreset?.defaultModel ?? "")
+                }
+                AIInputField(title: "API-ключ", text: $store.apiKey, placeholder: "sk-…", isSecure: true)
+                connectionControls
+            }
+        }
+        .font(UIStyleFont.body(size: 12))
+        .foregroundStyle(Color.uiMidGray)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.uiInk.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.uiHairline))
+    }
+
+    private var connectionControls: some View {
+        HStack(spacing: 10) {
+            UIOutlineButton(title: "Проверить") {
+                store.testConnection()
+            }
+            .disabled(store.isTesting)
+
+            if store.isTesting {
+                ProgressView().controlSize(.small)
+            }
+
+            if let result = store.testResult {
+                Text(result)
+                    .font(UIStyleFont.body(size: 12, weight: .medium))
+                    .foregroundStyle(store.testOK ? Color.uiInk : Color.uiEmber)
+                    .lineLimit(2)
             }
         }
     }
 
     private func proxyCard(_ proxy: AIProviderPreset) -> some View {
         let isSelected = store.providerID == proxy.id
-        let accent = Color(hex: "#10B981")
-        return Button(action: {
-            if account.isConnected { store.apply(proxy) }
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(isSelected ? Color.uiPaper.opacity(0.18) : accent.opacity(0.14))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "icloud.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(isSelected ? Color.uiPaper : accent)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(LocalizedStringKey(proxy.name))
-                            .font(UIStyleFont.body(size: 13, weight: .semibold))
-                            .foregroundColor(isSelected ? .uiPaper : .uiInk)
-                        Text(LocalizedStringKey("Облако"))
-                            .font(UIStyleFont.body(size: 9, weight: .bold))
-                            .foregroundColor(isSelected ? Color.uiPaper : accent)
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 8)
-                            .background(isSelected ? Color.uiPaper.opacity(0.15) : accent.opacity(0.14))
-                            .cornerRadius(10)
-                    }
-                    Text(proxy.hint)
-                        .font(UIStyleFont.body(size: 11, weight: .regular))
-                        .foregroundColor(isSelected ? Color.uiPaper.opacity(0.72) : .uiMidGray)
-                }
-                Spacer()
-                if !account.isConnected {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.uiMidGray)
-                } else if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.uiPaper)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.uiMidGray)
-                }
+        let accent = Color.dynamic(light: "#087653", dark: "#52E2AD")
+        let foreground = isSelected ? Color.black : Color.uiInk
+        let iconColor = isSelected ? Color.black : accent
+        let shape = RoundedRectangle(cornerRadius: 16)
+
+        return Button {
+            if account.isConnected {
+                store.apply(proxy)
+            } else {
+                NSWorkspace.shared.open(AccountStore.loginURL)
             }
-            .padding(14)
-            .background(isSelected ? Color.uiInk : accent.opacity(0.06))
-            .cornerRadius(14)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(isSelected ? Color.uiInk : accent.opacity(0.28), lineWidth: 1))
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "icloud.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 38, height: 38)
+                    .background(iconColor.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringKey(proxy.name))
+                        .font(UIStyleFont.display(size: 20, weight: .bold))
+                        .foregroundStyle(foreground)
+                    Text(proxy.hint)
+                        .font(UIStyleFont.body(size: 12, weight: .medium))
+                        .foregroundStyle(isSelected ? foreground.opacity(0.7) : Color.uiInkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : account.isConnected ? "chevron.right" : "arrow.up.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 26, height: 26)
+                    .accessibilityHidden(true)
+            }
+            .padding(12)
+            .background(isSelected ? Color.white : accent.opacity(0.06), in: shape)
+            .overlay(shape.strokeBorder(isSelected ? foreground.opacity(0.12) : accent.opacity(0.35)))
+            .contentShape(shape)
         }
         .buttonStyle(TactileButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(account.isConnected ? Text("Голосок+") : Text("Войти на сайте"))
     }
 
     private var appleLocalBlock: some View {
@@ -164,24 +179,7 @@ struct AIProviderSection: View {
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 10) {
-                UIOutlineButton(title: "Проверить") {
-                    store.testConnection()
-                }
-                .disabled(store.isTesting)
-
-                if store.isTesting {
-                    ProgressView().controlSize(.small)
-                }
-
-                if let result = store.testResult {
-                    Text(result)
-                        .font(UIStyleFont.body(size: 12, weight: .medium))
-                        .foregroundColor(store.testOK ? Color(hex: "#10B981") : .uiEmber)
-                        .lineLimit(2)
-                }
-                Spacer()
-            }
+            connectionControls
         }
         .onAppear {
             store.refreshAppleLocalStatus()
@@ -239,30 +237,56 @@ struct AIProviderSection: View {
     }
 }
 
-struct PresetChip: View {
+private struct ProviderCard: View {
     let preset: AIProviderPreset
     let isSelected: Bool
     let action: () -> Void
 
+    @State private var isHovered = false
+
+    private var detail: String {
+        switch preset.id {
+        case "openai": "GPT-6 Luna"
+        case "gemini": "Gemini 4 Hydrogen"
+        case "mistral": "Mistral Small"
+        case AppleLocalAI.presetID: "Apple Intelligence"
+        default: preset.defaultModel
+        }
+    }
+
     var body: some View {
+        let foreground = isSelected ? Color.uiPaper : Color.uiInk
+        let shape = RoundedRectangle(cornerRadius: 13)
+
         Button(action: action) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(isSelected ? Color.uiPaper : Color.uiMidGray)
-                    .frame(width: 6, height: 6)
-                Text(LocalizedStringKey(preset.name))
-                    .font(UIStyleFont.body(size: 12, weight: .medium))
-                    .foregroundColor(isSelected ? .uiPaper : .uiInk)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(LocalizedStringKey(preset.name))
+                        .font(UIStyleFont.body(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(detail)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(isSelected ? foreground.opacity(0.76) : Color.uiMidGray)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Spacer(minLength: 0)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .opacity(isSelected ? 1 : 0.24)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(isSelected ? Color.uiInk : Color.uiPaper)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? Color.uiInk : Color.uiHairline, lineWidth: 1))
+            .foregroundStyle(foreground)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Color.uiInk : Color.uiInk.opacity(isHovered ? 0.07 : 0.025), in: shape)
+            .overlay(shape.strokeBorder(isSelected ? Color.clear : isHovered ? Color.uiMidGray : Color.uiHairline))
+            .contentShape(shape)
         }
         .buttonStyle(TactileButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(detail)
     }
 }
 
@@ -284,6 +308,7 @@ struct AIInputField: View {
                     TextField(placeholder, text: $text)
                 }
             }
+            .accessibilityLabel(Text(title))
             .textFieldStyle(PlainTextFieldStyle())
             .font(UIStyleFont.body(size: 13, weight: .regular))
             .foregroundColor(.uiInk)

@@ -17,13 +17,15 @@ struct AIProviderPreset: Identifiable {
 }
 
 enum AIProviderPresets {
+    static let lunaModel = "gpt-6-luna"
+
     static let all: [AIProviderPreset] = [
         AIProviderPreset(
             id: "openai",
             name: "OpenAI",
-            hint: "gpt-4o-mini, gpt-4o",
+            hint: "GPT-6 Luna",
             baseURL: "https://api.openai.com/v1",
-            defaultModel: "gpt-4o-mini",
+            defaultModel: lunaModel,
             needsKey: true
         ),
         AIProviderPreset(
@@ -40,6 +42,22 @@ enum AIProviderPresets {
             hint: "deepseek-chat",
             baseURL: "https://api.deepseek.com/v1",
             defaultModel: "deepseek-chat",
+            needsKey: true
+        ),
+        AIProviderPreset(
+            id: "gemini",
+            name: "Google Gemini",
+            hint: "Gemini 4 Hydrogen",
+            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+            defaultModel: "gemini-4-hydrogen",
+            needsKey: true
+        ),
+        AIProviderPreset(
+            id: "mistral",
+            name: "Mistral",
+            hint: "Mistral Small",
+            baseURL: "https://api.mistral.ai/v1",
+            defaultModel: "mistral-small-latest",
             needsKey: true
         ),
         AIProviderPreset(
@@ -135,7 +153,11 @@ final class AIProviderStore: ObservableObject {
     @Published var providerID: String { didSet { Self.defaults.set(providerID, forKey: "ai.providerID") } }
     @Published var baseURL: String { didSet { Self.defaults.set(baseURL, forKey: "ai.baseURL") } }
     @Published var model: String { didSet { Self.defaults.set(model, forKey: "ai.model") } }
-    @Published var apiKey: String { didSet { if apiKey != oldValue { KeyStore.set(apiKey, for: "ai.apiKey") } } }
+    @Published var apiKey: String {
+        didSet {
+            if apiKey != oldValue { KeyStore.set(apiKey, for: Self.apiKeySlot(providerID)) }
+        }
+    }
 
     @Published var isTesting = false
     @Published var testResult: String?
@@ -148,11 +170,34 @@ final class AIProviderStore: ObservableObject {
 
     private init() {
         let initialPreset = AIProviderPresets.preset(id: Self.defaults.string(forKey: "ai.providerID") ?? "") ?? AIProviderPresets.all[0]
-        providerID = Self.defaults.string(forKey: "ai.providerID") ?? initialPreset.id
-        baseURL = Self.defaults.string(forKey: "ai.baseURL") ?? initialPreset.baseURL
-        model = Self.defaults.string(forKey: "ai.model") ?? initialPreset.defaultModel
-        apiKey = KeyStore.get("ai.apiKey") ?? ""
+        let savedURL = Self.defaults.string(forKey: "ai.baseURL") ?? initialPreset.baseURL
+        let savedModel = Self.defaults.string(forKey: "ai.model")
+        let usesLegacyOpenAIDefault = initialPreset.id == "openai"
+            && savedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == initialPreset.baseURL
+            && savedModel == "gpt-4o-mini"
+        providerID = initialPreset.id
+        baseURL = savedURL
+        model = usesLegacyOpenAIDefault ? initialPreset.defaultModel : savedModel ?? initialPreset.defaultModel
+        let keySlot = Self.apiKeySlot(initialPreset.id)
+        let canMigrateKey = !Self.defaults.bool(forKey: "ai.apiKeyMigrationDone")
+            && (initialPreset.needsKey || initialPreset.id == "ollama")
+        let legacyKey = canMigrateKey ? KeyStore.get("ai.apiKey") : nil
+        apiKey = KeyStore.get(keySlot) ?? legacyKey ?? ""
         appleLocalStatus = AppleLocalAI.status()
+        if usesLegacyOpenAIDefault {
+            Self.defaults.set(initialPreset.defaultModel, forKey: "ai.model")
+        }
+        if let legacyKey, KeyStore.get(keySlot) == nil {
+            KeyStore.set(legacyKey, for: keySlot)
+        }
+        if legacyKey != nil {
+            KeyStore.delete("ai.apiKey")
+        }
+        Self.defaults.set(true, forKey: "ai.apiKeyMigrationDone")
+    }
+
+    private static func apiKeySlot(_ providerID: String) -> String {
+        "ai.apiKey.\(providerID)"
     }
 
     func refreshAppleLocalStatus() {
@@ -190,9 +235,12 @@ final class AIProviderStore: ObservableObject {
     }
 
     func apply(_ preset: AIProviderPreset) {
+        guard preset.id != providerID else { return }
+        let key = KeyStore.get(Self.apiKeySlot(preset.id)) ?? ""
         providerID = preset.id
         baseURL = preset.baseURL
         model = preset.defaultModel
+        apiKey = key
         testResult = nil
         testOK = false
         installedModels = []
@@ -304,7 +352,7 @@ final class AIService {
     private struct ChatRequest: Codable {
         let model: String?
         let messages: [AIChatMessage]
-        let temperature: Double
+        let temperature: Double?
     }
 
     func chat(messages: [AIChatMessage], using config: AIProviderConfig, completion: @escaping (Result<String, AIError>) -> Void) {
@@ -336,7 +384,11 @@ final class AIService {
             request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         }
         addProxyHeaders(&request, config: config)
-        let body = ChatRequest(model: config.isProxy ? nil : config.model, messages: messages, temperature: 0.3)
+        let body = ChatRequest(
+            model: config.isProxy ? nil : config.model,
+            messages: messages,
+            temperature: config.model == AIProviderPresets.lunaModel ? nil : 0.3
+        )
         guard let data = try? JSONEncoder().encode(body) else {
             completion(.failure(.parse("кодирование запроса")))
             return

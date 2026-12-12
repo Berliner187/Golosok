@@ -32,15 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hotKey = NativeHotKeyManager.shared
         hotKey.onHotKeyPressed = {
             if hotKey.mode == .pushToTalk {
-                if !AudioCapture.shared.isRecording {
-                    AudioCapture.shared.startRecording()
-                }
+                AudioCapture.shared.startRecording(pushToTalk: true)
             } else {
                 AudioCapture.shared.toggleRecording()
             }
         }
         hotKey.onHotKeyReleased = {
-            if hotKey.mode == .pushToTalk, AudioCapture.shared.isRecording {
+            if hotKey.mode == .pushToTalk {
                 AudioCapture.shared.stopRecording()
             }
         }

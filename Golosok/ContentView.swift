@@ -504,6 +504,9 @@ struct ContentView: View {
     
     @State private var isSplashFinished = false
     @State private var currentTab: MainTab = .history
+    @State private var settingsScrollRequest: SettingsScrollRequest?
+    @State private var activeSettingsSection: SettingsSection = .general
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItemId: UUID?
     @State private var showOnboarding = false
     
@@ -609,7 +612,7 @@ struct ContentView: View {
         let loaders = providers.filter { $0.hasItemConformingToTypeIdentifier(fileType) }
         guard !loaders.isEmpty else { return false }
 
-        Task {
+        Task { @MainActor in
             let urls = await Self.loadDroppedURLs(from: loaders, fileType: fileType)
             if !urls.isEmpty {
                 audioCapture.importFiles(urls)
@@ -685,10 +688,17 @@ struct ContentView: View {
                 switch currentTab {
                 case .history: historyDetailView
                 case .dashboard: DashboardView()
-                case .settings: SettingsView()
+                case .settings:
+                    SettingsView(scrollRequest: $settingsScrollRequest, activeSection: $activeSettingsSection)
                 }
             }
         }.frame(minWidth: 840, minHeight: 520)
+        .onChange(of: currentTab) {
+            if currentTab != .settings {
+                settingsScrollRequest = nil
+                activeSettingsSection = .general
+            }
+        }
     }
     
     private var sidebarView: some View {
@@ -704,15 +714,61 @@ struct ContentView: View {
                     searchText = ""
                 }
                 SidebarTabButton(title: "Настройки", icon: "gearshape.fill", isActive: currentTab == .settings) {
-                    currentTab = .settings
-                    searchText = ""
+                    openSettings()
                 }
             }
             .padding(.horizontal, 8)
             Divider().background(Color.uiHairline)
-            if currentTab == .history { historySearchAndList } else { Spacer() }
-            sidebarFooter
+            switch currentTab {
+            case .history: historySearchAndList
+            case .dashboard: Spacer()
+            case .settings: settingsSectionList
+            }
+            RecordingStatusFooter()
         }.frame(width: 270).background(Color.uiSidebar)
+    }
+
+    private var settingsSectionList: some View {
+        ScrollView {
+            VStack(spacing: 4) {
+                ForEach(SettingsSection.allCases, id: \.self) { section in
+                    let active = activeSettingsSection == section
+                    Button {
+                        openSettings(section: section)
+                    } label: {
+                        Text(section.title)
+                            .font(UIStyleFont.body(size: 13, weight: active ? .semibold : .medium))
+                            .foregroundColor(.uiInk)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(active ? Color.uiInk.opacity(0.1) : Color.clear, in: Capsule())
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SettingsSectionButtonStyle(reduceMotion: reduceMotion))
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .padding(.leading, 32)
+            .padding(.trailing, 8)
+        }
+    }
+
+    private struct SettingsSectionButtonStyle: ButtonStyle {
+        let reduceMotion: Bool
+
+        @ViewBuilder
+        func makeBody(configuration: Configuration) -> some View {
+            if reduceMotion {
+                configuration.label
+                    .opacity(configuration.isPressed ? 0.8 : 1)
+                    .transaction { $0.animation = nil }
+            } else {
+                TactileButtonStyle().makeBody(configuration: configuration)
+            }
+        }
     }
     
     private var sidebarHeader: some View {
@@ -779,13 +835,6 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: isSearching)
-    }
-    
-    private var sidebarFooter: some View {
-        HStack {
-            Circle().fill(audioCapture.isRecording ? Color.uiEmber : Color.green).frame(width: 8, height: 8)
-            Text(audioCapture.isRecording ? LocalizedStringKey("Запись...") : LocalizedStringKey("Готов к работе")).font(UIStyleFont.body(size: 12, weight: .regular)).foregroundColor(.uiMidGray)
-        }.padding(.horizontal, 16).padding(.bottom, 16)
     }
     
     var historyDetailView: some View {
@@ -959,7 +1008,9 @@ struct ContentView: View {
                                     .font(UIStyleFont.body(size: 11, weight: .medium))
                                     .foregroundColor(.uiMidGray)
 
-                                Button(action: openAccountSettings) {
+                                Button {
+                                    openSettings(section: .account)
+                                } label: {
                                     HStack(spacing: 12) {
                                         ZStack {
                                             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.uiCanvas)
@@ -1266,12 +1317,11 @@ struct ContentView: View {
         )
     }
 
-    private func openAccountSettings() {
+    private func openSettings(section: SettingsSection? = nil) {
+        if let section { activeSettingsSection = section }
+        settingsScrollRequest = section.map { SettingsScrollRequest(section: $0) }
         currentTab = .settings
         searchText = ""
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            NotificationCenter.default.post(name: NSNotification.Name("ScrollToAccount"), object: nil)
-        }
     }
 
     private func createNote() {
@@ -1292,6 +1342,26 @@ struct ContentView: View {
 }
 
 // MARK: - ВСПОМОГАТЕЛЬНЫЕ КОМПОНЕНТЫ
+
+private struct RecordingStatusFooter: View {
+    var body: some View {
+        let status: (color: Color, title: LocalizedStringKey) = switch AudioCapture.shared.recordingState.phase {
+        case .idle: (.green, "Готов к работе")
+        case .starting: (.uiWarn, "Подключение...")
+        case .recording: (.uiEmber, "Запись...")
+        case .stopping, .processing: (.uiWarn, "Расшифровка...")
+        }
+
+        HStack {
+            Circle().fill(status.color).frame(width: 8, height: 8)
+            Text(status.title)
+                .font(UIStyleFont.body(size: 12, weight: .regular))
+                .foregroundColor(.uiMidGray)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+}
 
 struct HeroActionRow: View {
     let icon: String

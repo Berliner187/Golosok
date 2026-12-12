@@ -626,6 +626,7 @@
       }
     },
     "BYO-ключ. Транскрипция уходит напрямую в ваш OpenAI-совместимый сервис — Голосок не выступает оператором данных." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -840,6 +841,9 @@
         }
       }
     },
+    "Gemini 4 Hydrogen" : {
+
+    },
     "GitHub" : {
       "localizations" : {
         "en" : {
@@ -867,6 +871,7 @@
       }
     },
     "gpt-4o-mini, gpt-4o" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -875,6 +880,9 @@
           }
         }
       }
+    },
+    "GPT-6 Luna" : {
+
     },
     "Groq" : {
       "extractionState" : "stale",
@@ -1068,6 +1076,9 @@
           }
         }
       }
+    },
+    "Mistral Small" : {
+
     },
     "MP3, MP4, WebM, MKV, WAV и другие" : {
       "localizations" : {
@@ -1355,6 +1366,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Авторизуйтесь на сайте, скопируйте токен авторизации и вставьте его в раздел Аккаунт ниже для активации. Запросы отправляются через наш сервер."
+          }
+        }
+      }
+    },
+    "Аккаунт" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аккаунт"
           }
         }
       }
@@ -2092,6 +2119,22 @@
         }
       }
     },
+    "Данные" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные"
+          }
+        }
+      }
+    },
     "Дашборд" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2110,6 +2153,7 @@
       }
     },
     "ДВИЖОК И УСКОРЕНИЕ" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2499,6 +2543,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Запись голоса для распознавания моделью"
+          }
+        }
+      }
+    },
+    "Запись и управление" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording and Controls"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись и управление"
           }
         }
       }
@@ -3039,6 +3099,7 @@
       }
     },
     "МИКРОФОН" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3214,6 +3275,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%d%% fewer words than in the previous period"
+          }
+        }
+      }
+    },
+    "На этом Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this Mac"
           }
         }
       }
@@ -3748,7 +3819,24 @@
         }
       }
     },
+    "О программе и логи" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About and Logs"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "О программе и логи"
+          }
+        }
+      }
+    },
     "Облако" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3898,6 +3986,22 @@
         }
       }
     },
+    "Общие" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общие"
+          }
+        }
+      }
+    },
     "Опишите задачу: что ИИ должен сделать с расшифрованным текстом." : {
       "localizations" : {
         "en" : {
@@ -3980,6 +4084,7 @@
       }
     },
     "ОСНОВНЫЕ" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4474,7 +4579,6 @@
       }
     },
     "Подключение..." : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5056,6 +5160,22 @@
         }
       }
     },
+    "Распознавание" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech Recognition"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание"
+          }
+        }
+      }
+    },
     "Распознавание в среднем в %d× быстрее речи" : {
       "localizations" : {
         "en" : {
@@ -5100,7 +5220,6 @@
       }
     },
     "Расшифровка..." : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5380,6 +5499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "СВОИ ШАБЛОНЫ"
+          }
+        }
+      }
+    },
+    "Свой API-ключ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own API key"
           }
         }
       }
@@ -6044,6 +6173,16 @@
         }
       }
     },
+    "Текст расшифровки отправляется напрямую выбранному провайдеру." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript is sent directly to the selected provider."
+          }
+        }
+      }
+    },
     "Текст сразу появится под курсором в любом приложении" : {
       "localizations" : {
         "en" : {
@@ -6269,6 +6408,7 @@
       }
     },
     "УПРАВЛЕНИЕ" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

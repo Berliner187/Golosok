@@ -108,15 +108,23 @@ final class PlaybackState {
     var isPlayerPlaying: Bool = false
 }
 
+@MainActor
+@Observable
+final class RecordingState {
+    enum Phase { case idle, starting, recording, stopping, processing }
+    fileprivate(set) var phase: Phase = .idle
+}
+
 class AudioCapture: NSObject, ObservableObject {
     static let shared = AudioCapture()
 
+    // Управление сессией сериализовано отдельно от обработки аудиобуферов.
+    private let sessionQueue = DispatchQueue(label: "com.golosok.capture-session", qos: .userInitiated)
     private var captureSession: AVCaptureSession?
+    private let captureQueue = DispatchQueue(label: "com.golosok.audiocapture")
     private var audioOutputFile: AVAudioFile?
     private var audioConverter: AVAudioConverter?
-    private var currentDeviceUID: String?
-    private let captureQueue = DispatchQueue(label: "com.golosok.audiocapture")
-    private let captureQueueKey = DispatchSpecificKey<Void>()
+    @MainActor private var currentDeviceUID: String?
     private let meterLock = NSLock()
     /// Живая расшифровка (экспериментально): создаётся на время записи, если включена и доступна.
     private let liveLock = NSLock()
@@ -126,14 +134,15 @@ class AudioCapture: NSObject, ObservableObject {
     private var meterSampleCount: Int = 0
     private var timer: Timer?
     private var startTime: Date?
+    @MainActor private var startupTask: Task<Void, Never>?
     private var escMonitor: Any?
     private var escLocalMonitor: Any?
     private var pasteTarget: NSRunningApplication?
     /// Очередь импорта: файлы, которые не удалось распознать (имя, причина). Только main.
     private var queueFailures: [(name: String, reason: String)] = []
     
-    @Published var isRecording = false
-    @Published var isProcessingFile = false
+    @MainActor private(set) lazy var recordingState = RecordingState()
+    @MainActor var isRecording: Bool { recordingState.phase == .recording }
 
     // АПДЕЙТЫ
     @Published var updateInfo: UpdateInfo? = nil
@@ -200,7 +209,6 @@ class AudioCapture: NSObject, ObservableObject {
     
     override init() {
         super.init()
-        captureQueue.setSpecific(key: captureQueueKey, value: ())
         _ = AudioPreferencesStore.shared
 
         let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -214,12 +222,14 @@ class AudioCapture: NSObject, ObservableObject {
 
         loadHistory()
         NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] note in
-            guard let self, self.isRecording,
-                  let device = note.object as? AVCaptureDevice,
-                  device.uniqueID == self.currentDeviceUID else { return }
-            AppLogger.shared.warn("Recording", "Микрофон отключён во время записи — запись отменена", details: device.localizedName)
-            Telemetry.shared.event("mic_disconnected_mid_recording", ["device_uid": device.uniqueID])
-            self.cancelRecording()
+            MainActor.assumeIsolated {
+                guard let self, self.recordingState.phase == .starting || self.recordingState.phase == .recording,
+                      let device = note.object as? AVCaptureDevice,
+                      device.uniqueID == self.currentDeviceUID else { return }
+                AppLogger.shared.warn("Recording", "Микрофон отключён во время записи — запись отменена", details: device.localizedName)
+                Telemetry.shared.event("mic_disconnected_mid_recording", ["device_uid": device.uniqueID])
+                self.cancelRecording()
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in
             self?.checkUpdates()
@@ -241,86 +251,132 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
+    @MainActor
     func toggleRecording() {
-        if isProcessingFile {
-            SoundEffect.playCancel()
-            return
+        switch recordingState.phase {
+        case .idle: startRecording()
+        case .starting: cancelRecording()
+        case .recording: stopRecording()
+        case .stopping, .processing: SoundEffect.playCancel()
         }
-        if isRecording { stopRecording() }
-        else { startRecording() }
     }
-    
+
+    @MainActor
     func cancelRecording() {
-        removeEscMonitor()
-        guard isRecording else { return }
-        timer?.invalidate()
-        timer = nil
-        teardownCaptureSession()
-        stopLiveTranscriber(flush: false)
-        SoundEffect.playCancel()
-        
-        DispatchQueue.main.async {
-            self.isRecording = false
-            OverlayPanelPresenter.hide()
+        switch recordingState.phase {
+        case .starting:
+            removeEscMonitor()
+            // При запросе разрешения можно сразу начать заново. Если сессия уже
+            // создаётся, задаче запуска нужно дождаться её и закрыть до нового старта.
+            if currentDeviceUID == nil {
+                startupTask?.cancel()
+                startupTask = nil
+                recordingState.phase = .idle
+            } else {
+                recordingState.phase = .stopping
+            }
+            SoundEffect.playCancel()
+        case .recording:
+            finishRecording(cancelled: true)
+        default: break
         }
     }
 
-    func startRecording() {
-        guard !SplashGate.shared.isActive else { return }
-        guard !isProcessingFile, !isRecording, captureSession == nil else { return }
-        
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { granted in
-                if granted { DispatchQueue.main.async { self.startRecording() } }
+    @MainActor
+    func startRecording(pushToTalk: Bool = false) {
+        guard !SplashGate.shared.isActive, recordingState.phase == .idle else { return }
+        recordingState.phase = .starting
+
+        escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { self?.cancelRecording() }
+        }
+        // Глобальный монитор не видит события, пока фокус у самого Голосок —
+        // для этого случая добавляем локальный монитор.
+        escLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { self?.cancelRecording() }
+            return event
+        }
+
+        startupTask = Task { @MainActor [self] in
+            guard !Task.isCancelled else { return }
+            defer {
+                if !Task.isCancelled {
+                    startupTask = nil
+                    if recordingState.phase != .recording {
+                        removeEscMonitor()
+                        currentDeviceUID = nil
+                        recordingState.phase = .idle
+                    }
+                }
             }
-            return
-        case .denied, .restricted:
-            return
-        case .authorized: break
-        @unknown default: break
-        }
 
-        guard let device = MicrophoneStore.shared.resolveDevice() else {
-            AppLogger.shared.warn("Recording", "Нет доступного микрофона для записи")
-            return
-        }
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .notDetermined:
+                guard await AVCaptureDevice.requestAccess(for: .audio), !Task.isCancelled else { return }
+            case .authorized: break
+            case .denied, .restricted: return
+            @unknown default: return
+            }
 
-        do {
-            if FileManager.default.fileExists(atPath: tempAudioURL.path) { try FileManager.default.removeItem(at: tempAudioURL) }
-            startLiveTranscriberIfNeeded()
-            try startCaptureSession(device: device)
+            let hotKey = NativeHotKeyManager.shared
+            guard !pushToTalk || (hotKey.mode == .pushToTalk && hotKey.isPressed) else { return }
+            guard let device = MicrophoneStore.shared.resolveDevice() else {
+                AppLogger.shared.warn("Recording", "Нет доступного микрофона для записи")
+                return
+            }
+
+            currentDeviceUID = device.uniqueID
+            do {
+                try await startCaptureSession(deviceUID: device.uniqueID)
+            } catch {
+                AppLogger.shared.error("Recording", "Не удалось запустить захват аудио", details: String(describing: error))
+                return
+            }
+            guard recordingState.phase == .starting,
+                  !pushToTalk || (hotKey.mode == .pushToTalk && hotKey.isPressed) else {
+                await teardownCaptureSession()
+                return
+            }
 
             startTime = Date()
+            startLiveTranscriberIfNeeded()
             SoundEffect.playStart()
             SystemAudioMuter.shared.duck()
-
-            escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == 53 { self?.cancelRecording() }
+            recordingState.phase = .recording
+            AppLogger.shared.info("Recording", "Запись началась", details: "микрофон: \(device.localizedName), режим: \(pushToTalk ? "рация" : "переключатель")")
+            OverlayPanelPresenter.showRecording()
+            let meteringTimer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateMetering() }
             }
-            // Глобальный монитор не видит события, пока фокус у самого Голосок —
-            // для этого случая добавляем локальный монитор.
-            escLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == 53 { self?.cancelRecording() }
-                return event
-            }
-
-            DispatchQueue.main.async {
-                self.isRecording = true
-                AppLogger.shared.info("Recording", "Запись началась", details: "микрофон: \(device.localizedName), режим: \(HotKeySettings.shared.mode == .pushToTalk ? "рация" : "переключатель")")
-                OverlayPanelPresenter.showRecording()
-            }
-            let meteringTimer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.updateMetering() }
             RunLoop.main.add(meteringTimer, forMode: .common)
             timer = meteringTimer
-        } catch {
-            teardownCaptureSession()
-            stopLiveTranscriber(flush: false)
-            AppLogger.shared.error("Recording", "Не удалось запустить захват аудио", details: String(describing: error))
         }
     }
 
-    private func startCaptureSession(device: AVCaptureDevice) throws {
+    private func startCaptureSession(deviceUID: String) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            sessionQueue.async {
+                do {
+                    try self.startSessionOnQueue(deviceUID: deviceUID)
+                    continuation.resume()
+                } catch {
+                    self.stopSessionOnQueue()
+                    try? FileManager.default.removeItem(at: self.tempAudioURL)
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func startSessionOnQueue(deviceUID: String) throws {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        if captureSession != nil { stopSessionOnQueue() }
+        if FileManager.default.fileExists(atPath: tempAudioURL.path) {
+            try FileManager.default.removeItem(at: tempAudioURL)
+        }
+        guard let device = AVCaptureDevice(uniqueID: deviceUID), device.isConnected else {
+            throw NSError(domain: "Golosok", code: 3, userInfo: [NSLocalizedDescriptionKey: "Microphone disconnected"])
+        }
         let session = AVCaptureSession()
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else {
@@ -329,69 +385,98 @@ class AudioCapture: NSObject, ObservableObject {
         session.addInput(input)
 
         let output = AVCaptureAudioDataOutput()
-        output.setSampleBufferDelegate(self, queue: captureQueue)
         guard session.canAddOutput(output) else {
             throw NSError(domain: "Golosok", code: 2, userInfo: [NSLocalizedDescriptionKey: "canAddOutput failed"])
         }
         session.addOutput(output)
 
         let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-        let file = try AVAudioFile(forWriting: tempAudioURL, settings: targetFormat.settings)
-
+        try captureQueue.sync {
+            audioOutputFile = try AVAudioFile(forWriting: tempAudioURL, settings: targetFormat.settings)
+        }
+        output.setSampleBufferDelegate(self, queue: captureQueue)
         captureSession = session
-        audioOutputFile = file
-        currentDeviceUID = device.uniqueID
         session.startRunning()
+        guard session.isRunning, device.isConnected else {
+            throw NSError(domain: "Golosok", code: 4, userInfo: [NSLocalizedDescriptionKey: "Capture session failed to start"])
+        }
     }
 
-    private func teardownCaptureSession() {
-        SystemAudioMuter.shared.restore()
+    private func teardownCaptureSession() async {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async {
+                self.stopSessionOnQueue()
+                continuation.resume()
+            }
+        }
+    }
+
+    private func stopSessionOnQueue() {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
         captureSession?.stopRunning()
+        for case let output as AVCaptureAudioDataOutput in captureSession?.outputs ?? [] {
+            output.setSampleBufferDelegate(nil, queue: nil)
+        }
         // Drain: дожидаемся блоков captureOutput, уже стоящих в очереди,
         // чтобы хвост записи дописался в файл до его освобождения.
-        if DispatchQueue.getSpecific(key: captureQueueKey) == nil {
-            captureQueue.sync {}
+        captureQueue.sync {
+            audioConverter = nil
+            audioOutputFile = nil
         }
         captureSession = nil
-        audioConverter = nil
-        audioOutputFile = nil
-        currentDeviceUID = nil
     }
 
+    @MainActor
     func stopRecording() {
+        if recordingState.phase == .starting {
+            cancelRecording()
+            return
+        }
+        guard recordingState.phase == .recording else { return }
+        finishRecording(cancelled: false)
+    }
+
+    @MainActor
+    private func finishRecording(cancelled: Bool) {
+        recordingState.phase = .stopping
         removeEscMonitor()
-        pasteTarget = NSWorkspace.shared.frontmostApplication
         timer?.invalidate()
         timer = nil
-        teardownCaptureSession()
-        // Живой движок гасим сразу: он не должен отнимать процессор у итогового прохода.
-        stopLiveTranscriber(flush: true)
-        SoundEffect.playStop()
-
+        currentDeviceUID = nil
         let durationSec = Date().timeIntervalSince(startTime ?? Date())
+        startTime = nil
+        pasteTarget = cancelled ? nil : NSWorkspace.shared.frontmostApplication
+        // Живой движок гасим сразу: он не должен отнимать процессор у итогового прохода.
+        stopLiveTranscriber(flush: !cancelled)
+        if cancelled { OverlayPanelPresenter.hide() }
+        else { OverlayPanelPresenter.showTranscribing() }
 
-        AppLogger.shared.info("Recording", "Запись остановлена", details: String(format: "длительность %.1f с, цель вставки: %@", durationSec, NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))
+        Task { @MainActor in
+            await teardownCaptureSession()
+            SystemAudioMuter.shared.restore()
+            if cancelled {
+                SoundEffect.playCancel()
+                recordingState.phase = .idle
+                return
+            }
 
-        DispatchQueue.main.async {
-            self.isRecording = false
-            self.isProcessingFile = true
-            OverlayPanelPresenter.showTranscribing()
-        }
-
-        Task.detached(priority: .utility) { [weak self] in
-            guard let self else { return }
-            await self.processLongFileInChunks(fileURL: self.tempAudioURL, isFileImport: false, audioDurationSec: durationSec)
+            SoundEffect.playStop()
+            AppLogger.shared.info("Recording", "Запись остановлена", details: String(format: "длительность %.1f с, цель вставки: %@", durationSec, pasteTarget?.localizedName ?? "?"))
+            recordingState.phase = .processing
+            Task.detached(priority: .utility) {
+                await self.processLongFileInChunks(fileURL: self.tempAudioURL, isFileImport: false, audioDurationSec: durationSec)
+            }
         }
     }
 
     private func startLiveTranscriberIfNeeded() {
         stopLiveTranscriber(flush: false)
-        guard LiveTranscriptSettings.shared.isActive, let live = LiveTranscriber.make() else { return }
+        let live = LiveTranscriptSettings.shared.isActive ? LiveTranscriber.make() : nil
         liveLock.lock()
         liveTranscriber = live
         liveProducedWords = false
         liveLock.unlock()
-        live.start()
+        live?.start()
     }
 
     private func stopLiveTranscriber(flush: Bool) {
@@ -419,6 +504,7 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
 
+    @MainActor
     private func updateMetering() {
         guard isRecording else { return }
 
@@ -447,8 +533,9 @@ class AudioCapture: NSObject, ObservableObject {
         OverlayPanelPresenter.updateRecording(elapsedSeconds: elapsed, samples: newSamples)
     }
 
+    @MainActor
     func importAndTranscribeFile() {
-        if isRecording || isProcessingFile {
+        guard recordingState.phase == .idle else {
             SoundEffect.playCancel()
             return
         }
@@ -467,43 +554,29 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
+    @MainActor
     func importFiles(_ urls: [URL]) {
-        guard !isRecording, !isProcessingFile else {
+        guard recordingState.phase == .idle else {
             SoundEffect.playCancel()
             return
         }
         let media = urls.filter { Self.isMediaURL($0) }
         guard !media.isEmpty else { return }
-        DispatchQueue.main.async {
-            self.isProcessingFile = true
-            self.queueFailures = []
-            OverlayPanelPresenter.showProcessing(
-                progress: 0,
-                file: OverlayFileContext(name: media[0].lastPathComponent, index: 1, total: media.count))
-        }
-        DispatchQueue.global(qos: .utility).async {
-            self.processQueue(media)
-        }
+        recordingState.phase = .processing
+        queueFailures = []
+        processNextInQueue(media, index: 0)
     }
 
-    private func processQueue(_ urls: [URL]) {
-        processNextInQueue(urls, index: 0)
-    }
-
+    @MainActor
     private func processNextInQueue(_ urls: [URL], index: Int) {
         guard index < urls.count else {
-            DispatchQueue.main.async {
-                self.isProcessingFile = false
-                self.presentQueueResult(total: urls.count)
-            }
+            recordingState.phase = .idle
+            presentQueueResult(total: urls.count)
             return
         }
         let url = urls[index]
         let context = OverlayFileContext(name: url.lastPathComponent, index: index + 1, total: urls.count)
-        DispatchQueue.main.async {
-            self.isProcessingFile = true
-            OverlayPanelPresenter.showProcessing(progress: Double(index) / Double(urls.count), file: context)
-        }
+        OverlayPanelPresenter.showProcessing(progress: Double(index) / Double(urls.count), file: context)
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             await self.processLongFileInChunks(fileURL: url, isFileImport: true, audioDurationSec: 0, fileContext: context) { failure in
@@ -558,7 +631,7 @@ class AudioCapture: NSObject, ObservableObject {
             if let completion {
                 completion(failure)
             } else {
-                DispatchQueue.main.async { self.isProcessingFile = false }
+                DispatchQueue.main.async { self.recordingState.phase = .idle }
             }
         }
         
@@ -1682,7 +1755,8 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
         guard frameCount > 0,
               let inputBuffer = AVAudioPCMBuffer(pcmFormat: bufferFormat, frameCapacity: frameCount) else { return }
         inputBuffer.frameLength = frameCount
-        guard let dst = inputBuffer.mutableAudioBufferList.pointee.mBuffers.mData else { return }
+        let destination = inputBuffer.mutableAudioBufferList.pointee.mBuffers
+        guard let dst = destination.mData, length <= Int(destination.mDataByteSize) else { return }
         memcpy(dst, ptr, length)
 
         guard let file = audioOutputFile else { return }

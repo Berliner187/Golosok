@@ -848,6 +848,7 @@ struct FloatingWidgetView: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var cardRadius: CGFloat { state.isLiveExpanded ? 26 : 22 }
 
@@ -874,16 +875,19 @@ struct FloatingWidgetView: View {
             // Пока карточка растёт или сжимается, содержимое не должно торчать за её края.
             .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
             .background {
-                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                            .fill((scheme == .dark ? Color.black : Color.white).opacity(OverlayMetrics.cardTint))
-                    )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .stroke((scheme == .dark ? Color.white : Color.black).opacity(0.10), lineWidth: 0.8)
+                let shape = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                let tint = scheme == .dark ? Color.black : Color.white
+                if #available(macOS 26.0, *), state.isLiveExpanded {
+                    if reduceTransparency {
+                        shape.fill(scheme == .dark ? Color(white: 0.12) : Color(white: 0.96))
+                    } else {
+                        Color.clear.glassEffect(.regular.tint(tint.opacity(0.45)), in: shape)
+                    }
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay(shape.fill(tint.opacity(OverlayMetrics.cardTint)))
+                        .overlay(shape.stroke((scheme == .dark ? Color.white : Color.black).opacity(0.10), lineWidth: 0.8))
+                }
             }
             // Капля: карточка вырастает с лёгкой «жидкой» пружиной и так же возвращается в островок.
             .animation(.spring(response: 0.55, dampingFraction: 0.88), value: cardSize)
@@ -897,7 +901,7 @@ struct FloatingWidgetView: View {
                 value: state.isShown
             )
             // Ошибка: резкий толчок и пружинное затухание — пользователь видит её действием, а не только цветом.
-            .keyframeAnimator(initialValue: 0.0, trigger: state.shakeTick) { content, x in
+            .keyframeAnimator(initialValue: 0.0, trigger: state.shakeTick) { [reduceMotion] content, x in
                 content.offset(x: reduceMotion ? 0 : x)
             } keyframes: { _ in
                 KeyframeTrack {
@@ -929,6 +933,11 @@ private struct OrbCardContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ink: Color { scheme == .dark ? .white : Color(white: 0.04) }
+
+    private var liveFooterInk: Color {
+        if #available(macOS 26.0, *) { return ink.opacity(0.75) }
+        return ink.opacity(0.45)
+    }
 
     private static let labelTransition = AnyTransition.opacity
         .animation(.easeOut(duration: 0.3).delay(0.25))
@@ -1019,7 +1028,7 @@ private struct OrbCardContent: View {
             }
             .font(.system(size: 10.5, weight: .medium, design: .rounded))
             .monospacedDigit()
-            .foregroundStyle(ink.opacity(0.45))
+            .foregroundStyle(liveFooterInk)
             .frame(width: OverlayMetrics.liveTextWidth, height: OverlayMetrics.liveFooterHeight)
         }
         .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.12)))
