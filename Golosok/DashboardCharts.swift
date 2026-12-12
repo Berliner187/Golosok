@@ -17,13 +17,13 @@ struct DashPalette {
             ink = Color(hex: "#fafafa")
             soft = Color(hex: "#a1a1aa")
             faint = Color(hex: "#27272a")
-            signal = Color(hex: "#3D8BFF")
+            signal = Color(hex: "#ffffff")
             background = Color(hex: "#0a0a0a")
         } else {
             ink = Color(hex: "#0a0a0a")
             soft = Color(hex: "#737373")
             faint = Color(hex: "#e5e5e5")
-            signal = Color(hex: "#0A5CFF")
+            signal = Color(hex: "#0a0a0a")
             background = Color(hex: "#ffffff")
         }
     }
@@ -635,8 +635,8 @@ struct DashHeroCard: View {
     }
 
     var body: some View {
-        // Инверсия: тёмная карточка на светлой теме и светлая на тёмной
-        let pal = DashPalette(dark: scheme != .dark)
+        // Карточка всегда тёмная с белым текстом (и на светлой, и на тёмной теме)
+        let pal = DashPalette(dark: true)
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {

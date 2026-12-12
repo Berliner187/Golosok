@@ -1,6 +1,6 @@
 # Голосок: Локальное распознавание речи для macOS
 
-**Нативный голосовой ввод на базе Sber GigaAM v3. Инференс на Apple Silicon.**  
+**Нативный голосовой ввод на базе Sber GigaAM v4. Инференс на Apple Silicon.**  
 Моментальный ввод текста по `⌥ + Space` и расшифровка медиафайлов без интернета.
 
 ![Golosok Demo 1](https://raw.githubusercontent.com/Berliner187/Golosok/main/.github/assets/promo.gif)
@@ -21,9 +21,9 @@
 | :--- | :--- |
 | **ОС** | macOS 13.0+ |
 | **Железо** | Apple Silicon (M1–M5) |
-| **Модель** | GigaAM v3 RNN-T (GGUF Q8_0) |
+| **Модель** | GigaAM v4 RNN-T (GGUF Q8_0) |
 | **RAM (ожидание)** | ~70 МБ |
-| **RAM (с GigaAM v3)** | ~100 МБ |
+| **RAM (с GigaAM v4)** | ~100 МБ |
 | **Размер дистрибутива** | ~270 МБ |
 
 ## Установка
@@ -67,8 +67,8 @@ xattr -cr /Applications/Golosok.app
 git clone https://github.com/Berliner187/Golosok.git
 cd Golosok
 
-# 2. Скачать веса модели GigaAM
-curl -L -o Golosok/gigaam.gguf https://huggingface.co/memoravox/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q8_0.gguf
+# 2. Поместите веса GigaAM v4 E2E RNN-T (GGUF Q8_0) в Golosok/gigaam.gguf
+# (конвертация из ai-sage/GigaAM-v4 через transcribe.cpp)
 
 # 3. Открыть проект в Xcode
 open Golosok.xcodeproj

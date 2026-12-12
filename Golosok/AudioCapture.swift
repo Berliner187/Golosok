@@ -604,27 +604,29 @@ class AudioCapture: NSObject, ObservableObject {
         var accumulatedText: [String] = []
         var accumulatedWords: [TimedWord] = []
 
-        if isWhisper {
+        // Для диктовки прогоняем GigaAM целиком (прогресс-бар не нужен и выше качество на стыках),
+        // а при импорте файла оставляем чанкование для плавного прогресса в островке.
+        if isWhisper || (!isFileImport && activeModel?.isBundled == true) {
             if isFileImport {
                 let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
                 let overall = Double(context.index - 1) / Double(context.total)
                 OverlayPanelPresenter.showProcessing(progress: overall, file: context)
             }
-            let whisperTempURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_whisper_full.wav")
+            let fullTempURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_asr_full_\(UUID().uuidString).wav")
             let needsConvert = inputFile.processingFormat.sampleRate != 16000 || inputFile.processingFormat.channelCount != 1
             let targetURL: URL
             if needsConvert {
-                let ok = convertAudioTo16kHzWav(inputURL: sourceURL, outputURL: whisperTempURL)
-                targetURL = ok ? whisperTempURL : sourceURL
+                let ok = convertAudioTo16kHzWav(inputURL: sourceURL, outputURL: fullTempURL)
+                targetURL = ok ? fullTempURL : sourceURL
             } else {
                 targetURL = sourceURL
             }
-            let result = runCLIOnWav(wavURL: targetURL, onProgress: isFileImport ? { p in
+            let result = runCLIOnWav(wavURL: targetURL, onProgress: (isFileImport && isWhisper) ? { p in
                 let context = fileContext ?? OverlayFileContext(name: fileURL.lastPathComponent, index: 1, total: 1)
                 let overall = (Double(context.index - 1) + p) / Double(context.total)
                 OverlayPanelPresenter.showProcessing(progress: overall, file: context)
             } : nil)
-            if needsConvert { try? FileManager.default.removeItem(at: whisperTempURL) }
+            if needsConvert { try? FileManager.default.removeItem(at: fullTempURL) }
             if !result.text.isEmpty && result.text != String(localized: "Речь не распознана") {
                 accumulatedText.append(result.text)
             }
@@ -1077,6 +1079,8 @@ class AudioCapture: NSObject, ObservableObject {
             if let textLine = lines.first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("text:") }) {
                 let extracted = String(textLine.trimmingCharacters(in: .whitespaces).dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if extracted != "(empty)" { return (extracted, words) }
+            } else {
+                AppLogger.shared.warn("Recognition", "transcribe-cli не вернул строку text:", details: "файл: \(wavURL.lastPathComponent), длина stdout: \(output.count)")
             }
             return ("", words)
         } else {
@@ -1263,38 +1267,57 @@ class AudioCapture: NSObject, ObservableObject {
         return result
     }
 
+    /// Удаляет переменные Metal API Validation, которые Xcode добавляет в Debug-сборках
+    /// и которые вызывают SIGABRT в ggml-metal на длинных матрицах.
+    static func sanitizedCLIEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for key in env.keys where key.hasPrefix("METAL_") || key.hasPrefix("MTL_") || key == "DYLD_INSERT_LIBRARIES" {
+            env.removeValue(forKey: key)
+        }
+        return env
+    }
+
     private func runCLIProcess(_ executable: String, arguments: [String], onStderrChunk: ((String) -> Void)? = nil) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.environment = Self.sanitizedCLIEnvironment()
         let outputPipe = Pipe()
         process.standardOutput = outputPipe
-        let errorPipe: Pipe?
-        if let onStderrChunk {
-            let pipe = Pipe()
-            pipe.fileHandleForReading.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
-                } else if let text = String(data: chunk, encoding: .utf8) {
+        let errorPipe = Pipe()
+        var capturedStderr = Data()
+        let stderrLock = NSLock()
+        errorPipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+            } else {
+                if let onStderrChunk, let text = String(data: chunk, encoding: .utf8) {
                     onStderrChunk(text)
+                } else if onStderrChunk == nil {
+                    stderrLock.lock()
+                    if capturedStderr.count < 8192 { capturedStderr.append(chunk) }
+                    stderrLock.unlock()
                 }
             }
-            process.standardError = pipe
-            errorPipe = pipe
-        } else {
-            process.standardError = FileHandle.nullDevice
-            errorPipe = nil
         }
+        process.standardError = errorPipe
         do {
             try process.run()
             // Читаем до waitUntilExit(): иначе при большом выводе процесс блокируется на записи в pipe.
             let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            errorPipe?.fileHandleForReading.readabilityHandler = nil
-            return String(data: data, encoding: .utf8) ?? ""
+            errorPipe.fileHandleForReading.readabilityHandler = nil
+            if process.terminationStatus != 0 {
+                stderrLock.lock()
+                let errTail = String(decoding: capturedStderr, as: UTF8.self).suffix(400)
+                stderrLock.unlock()
+                AppLogger.shared.error("Recognition", "CLI завершился с ошибкой", details: "код \(process.terminationStatus): \(errTail)")
+            }
+            return String(decoding: data, as: UTF8.self)
         } catch {
-            errorPipe?.fileHandleForReading.readabilityHandler = nil
+            errorPipe.fileHandleForReading.readabilityHandler = nil
+            AppLogger.shared.error("Recognition", "Не удалось запустить CLI", details: String(describing: error))
             return ""
         }
     }

@@ -19,7 +19,7 @@ extension RecognitionModel {
         languageCode: "ru",
         fileName: "gigaam",
         isBundled: true,
-        sizeMB: 273,
+        sizeMB: 255,
         downloadURL: nil
     )
     static let englishTurbo = RecognitionModel(

@@ -14,7 +14,7 @@
   </a>
 </p>
 
-**Native voice dictation powered by Sber GigaAM v3. Inference on Apple Silicon.**  
+**Native voice dictation powered by Sber GigaAM v4. Inference on Apple Silicon.**  
 Instant text input via `⌥ + Space` and offline media file transcription.
 
 ![Golosok Demo 1](https://raw.githubusercontent.com/Berliner187/Golosok/main/.github/assets/promo.gif)
@@ -41,7 +41,7 @@ Instant text input via `⌥ + Space` and offline media file transcription.
 | :--- | :--- |
 | **OS** | macOS 13.0+ (Ventura, Sonoma, Sequoia) |
 | **Hardware** | Apple Silicon (M1 / M2 / M3 / M4 / M5) |
-| **Model Engine** | GigaAM v3 RNN-T (GGUF Q8_0) / Whisper Large v3 |
+| **Model Engine** | GigaAM v4 RNN-T (GGUF Q8_0) / Whisper Large v3 |
 | **RAM (Idle)** | ~70 MB |
 | **RAM (Active Inference)** | ~100 MB |
 | **Distribution Size** | ~270 MB |
@@ -91,8 +91,8 @@ If you want to clone the repository and build the Xcode project manually:
 git clone https://github.com/Berliner187/Golosok.git
 cd Golosok
 
-# 2. Download GigaAM model weights
-curl -L -o Golosok/gigaam.gguf https://huggingface.co/memoravox/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q8_0.gguf
+# 2. Place GigaAM v4 E2E RNN-T (Q8_0) GGUF weights at Golosok/gigaam.gguf
+# (converted from ai-sage/GigaAM-v4 using transcribe.cpp)
 
 # 3. Open project in Xcode
 open Golosok.xcodeproj

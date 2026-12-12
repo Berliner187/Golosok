@@ -34,7 +34,7 @@ struct AboutView: View {
             
             // 3. ТЕХНИЧЕСКИЙ СТЕК
             HStack(spacing: 8) {
-                TechBadge(text: "GIGAAM V3")
+                TechBadge(text: "GIGAAM V4")
                 TechBadge(text: "APPLE SILICON")
                 TechBadge(text: "CORE ML")
             }

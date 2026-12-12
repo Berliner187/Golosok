@@ -387,6 +387,7 @@ final class LiveTranscriber: @unchecked Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: cliPath)
         process.arguments = ["-m", modelPath, "--timestamps", "word", tempURL.path]
+        process.environment = AudioCapture.sanitizedCLIEnvironment()
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
