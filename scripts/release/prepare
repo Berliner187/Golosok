@@ -1,0 +1,88 @@
+#!/bin/bash
+# Prepare a local, signed full update. Never publish from this script.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+derived=${1:?Usage: prepare DERIVED_DATA NEW_OUTPUT_DIR [NOTES.txt] [EXISTING_DMG]}
+out=${2:?Pass a new directory}
+notes=${3:-}
+image=${4:-}
+bin="$derived/SourcePackages/artifacts/sparkle/Sparkle/bin"
+app="$derived/Build/Products/Release/Golosok.app"
+account=kozak-developer.Golosok
+read_plist() { plutil -extract "$1" raw "$plist"; }
+fail() { echo "$*" >&2; exit 1; }
+
+[[ ! -e "$out" ]] || fail "Use a new output directory"
+[[ -x "$bin/generate_appcast" ]] || fail "Build the Release scheme first"
+work=$(mktemp -d)
+cleanup_volume() {
+    if [[ -d "$work/mounted" ]]; then
+        hdiutil detach "$work/mounted" || return 1
+    fi
+    rmdir "$work"
+}
+trap cleanup_volume EXIT
+if [[ -n "$image" ]]; then
+    hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mounted" "$image"
+    app="$work/mounted/Golosok.app"
+fi
+plist="$app/Contents/Info.plist"
+codesign --verify --deep --strict "$app"
+[[ -x "$app/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" ]] || fail "Missing Sparkle installer"
+[[ $(read_plist CFBundleIdentifier) == "$account" ]] || fail "Wrong application"
+[[ $(read_plist SUFeedURL) == https://golosok.space/appcast.xml ]] || fail "Wrong feed"
+[[ $(read_plist SUPublicEDKey) == "$("$bin/generate_keys" --account "$account" -p)" ]] || fail "Keychain public key mismatch"
+[[ $(read_plist SUVerifyUpdateBeforeExtraction) == true && $(read_plist SURequireSignedFeed) == true ]] || fail "Signing policy mismatch"
+[[ $(read_plist LSMinimumSystemVersion) == 14.0 ]] || fail "Unexpected macOS version"
+version=$(read_plist CFBundleShortVersionString)
+build=$(read_plist CFBundleVersion)
+[[ "$build" =~ ^[1-9][0-9]*$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || fail "Invalid version"
+[[ "$version" == "$(awk '$1 == "MARKETING_VERSION" {print $3}' "$root/Version.xcconfig")" &&
+   "$build" == "$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' "$root/Version.xcconfig")" ]] || fail "DMG or app does not match Version.xcconfig"
+for file in gigaam.gguf silero_vad.mlmodelc/coremldata.bin ecapa_tdnn.mlmodelc/coremldata.bin; do
+    [[ -s "$app/Contents/Resources/$file" ]] || fail "Missing $file"
+done
+for tool in ffmpeg transcribe-cli whisper-cli; do
+    executable="$app/Contents/Resources/$tool"
+    [[ -x "$executable" ]] || fail "Missing $tool"
+    otool -arch arm64 -l "$executable" | awk '$1 == "minos" { ok = ($2 + 0 <= 14) } END { exit !ok }' || fail "$tool requires a newer system"
+done
+
+# Refuse to replace a published build with a different binary.
+previous="$root/../golos/core/appcast.xml"
+if [[ -f "$previous" ]]; then
+    "$bin/sign_update" --account "$account" --verify "$previous"
+    python3 - "$previous" "$build" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+feed = ET.parse(sys.argv[1])
+for item in feed.findall('./channel/item'):
+    if int(item.findtext('{http://www.andymatuschak.org/xml-namespaces/sparkle}version')) >= int(sys.argv[2]):
+        sys.exit('Increase CURRENT_PROJECT_VERSION before preparing a new release')
+PY
+fi
+
+# Keep a partial DMG or unsigned XML out of the final release directory.
+final="$out"
+out=$(mktemp -d "$final.preparing.XXXXXXXX")
+name="Golosok-$version"
+archive="$out/$name.dmg"
+if [[ -n "$image" ]]; then
+    cp "$image" "$archive"
+    cmp "$image" "$archive"
+else
+    "$root/scripts/release/create-image" "$app" "$archive"
+fi
+hdiutil verify "$archive"
+if [[ -n "$notes" ]]; then cp "$notes" "$out/$name.txt"; fi
+url="https://github.com/Berliner187/Golosok/releases/download/v$version/"
+"$bin/generate_appcast" --account "$account" --download-url-prefix "$url" --embed-release-notes "$out"
+swift "$root/scripts/release/verify.swift" "$out"
+python3 - "$out" "$final" <<'PYTHON'
+from pathlib import Path
+import sys
+src, dst = map(Path, sys.argv[1:])
+if dst.exists():
+    sys.exit(f"Release already exists: {dst}")
+src.rename(dst)
+PYTHON

@@ -442,8 +442,10 @@ struct AIResultSheet: View {
         }
 
         let messages = request.template.messages(for: request.noteText)
+        AppActivity.shared.beginTask()
         AIService.shared.chat(messages: messages, using: AIProviderStore.shared.config) { result in
             DispatchQueue.main.async {
+                defer { AppActivity.shared.finishTask() }
                 switch result {
                 case .success(let text):
                     resultText = text.trimmingCharacters(in: .whitespacesAndNewlines)

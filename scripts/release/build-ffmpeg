@@ -1,0 +1,25 @@
+#!/bin/bash
+# Build the bundled audio converter on Apple Silicon, including support for Sonoma.
+set -euo pipefail
+output=${1:?Pass a new path for ffmpeg}
+[[ ! -e "$output" && "$(uname -m)" == arm64 ]] || { echo "Expected Apple Silicon and a new output path" >&2; exit 1; }
+work=$(mktemp -d)
+(
+    cd "$work"
+    curl --fail --location --proto '=https' --max-time 180 -o ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.1.tar.xz
+    echo "b6863adde98898f42602017462871b5f6333e65aec803fdd7a6308639c52edf3  ffmpeg.tar.xz" | shasum -a 256 -c -
+    tar -xf ffmpeg.tar.xz
+    cd ffmpeg-8.1.1
+    export MACOSX_DEPLOYMENT_TARGET=14.0
+    ./configure --cc=clang --arch=arm64 --target-os=darwin --disable-everything \
+        --disable-autodetect --disable-doc --disable-debug --disable-network \
+        --enable-static --disable-shared --extra-cflags='-O2 -arch arm64 -mmacosx-version-min=14.0' \
+        --extra-ldflags='-arch arm64 -mmacosx-version-min=14.0' \
+        --enable-demuxer=matroska,ogg,mov,wav,aiff,flac,mp3 \
+        --enable-decoder=opus,vorbis,flac,aac,mp3float,alac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8,wavpack \
+        --enable-encoder=pcm_s16le,pcm_f32le --enable-muxer=wav --enable-protocol=file \
+        --enable-swresample --enable-filter=aresample
+    make -j4 ffmpeg
+    otool -l ffmpeg | awk '$1 == "minos" { good = ($2 == "14.0") } END { exit !good }'
+)
+install -m 755 "$work/ffmpeg-8.1.1/ffmpeg" "$output"

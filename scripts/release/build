@@ -1,0 +1,22 @@
+#!/bin/bash
+# Build a Release DMG or sign an existing local image without repacking it.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+version=$(awk '$1 == "MARKETING_VERSION" {print $3}' Version.xcconfig)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || exit 1
+derived="$root/dist/DerivedData"
+out="$root/dist/$version"
+[[ ! -e "$out" ]] || { echo "Already exists: $out. Keep published releases immutable." >&2; exit 1; }
+[[ $# -le 1 ]] || { echo "Usage: scripts/release/build [existing.dmg]" >&2; exit 1; }
+command=(xcodebuild -project Golosok.xcodeproj -scheme Golosok -configuration Release
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" -skipPackageUpdates)
+if [[ $# == 0 ]]; then
+    "${command[@]}" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- build
+else
+    [[ -f "$1" && "$1" == *.dmg ]] || { echo "Expected a DMG" >&2; exit 1; }
+    "${command[@]}" -resolvePackageDependencies
+fi
+scripts/release/prepare "$derived" "$out" scripts/release/notes.txt "${1:-}"
+echo "GitHub tag: v$version"
+echo "Upload only $out/Golosok-$version.dmg"

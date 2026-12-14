@@ -1,8 +1,11 @@
 import SwiftUI
 import AppKit
+import GolosokUpdates
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let updates = UpdateCoordinator { AppActivity.shared.isBusy }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Один экземпляр на пользователя: два процесса дублируют горячую клавишу
         // и каждый рисует свой островок, из-за чего панель «пропадает».
@@ -17,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        startUpdates()
         let mic = PermissionManager.shared.isMicGranted
         let ax = PermissionManager.shared.isAccessibilityGranted
         AppLogger.shared.info("App", "Запуск Golosok",
@@ -61,7 +65,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct GolosokApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @ObservedObject var theme = ThemeSettings.shared
-    @StateObject private var updater = AppUpdater()
 
     init() {
         LanguageSettings.shared.apply()
@@ -72,7 +75,7 @@ struct GolosokApp: App {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 990, minHeight: 710)
-                .environmentObject(updater)
+                .environment(appDelegate.updates)
                 .preferredColorScheme(theme.current.colorScheme)
         }
         
@@ -82,6 +85,10 @@ struct GolosokApp: App {
                     NSApp.activate(ignoringOtherApps: true)
                     NotificationCenter.default.post(name: NSNotification.Name("OpenAboutModal"), object: nil)
                 }
+            }
+
+            CommandGroup(after: .appInfo) {
+                UpdateCommand(updates: appDelegate.updates)
             }
 
             CommandGroup(replacing: .newItem) {
@@ -113,7 +120,7 @@ struct GolosokApp: App {
         .defaultSize(width: 990, height: 710)
         
         MenuBarExtra(content: {
-            MenuBarMenuContent()
+            MenuBarMenuContent(updates: appDelegate.updates)
         }, label: {
             Image(nsImage: Self.menuBarIcon)
         })
@@ -166,6 +173,7 @@ struct GolosokApp: App {
 }
 
 private struct MenuBarMenuContent: View {
+    let updates: UpdateCoordinator
     @ObservedObject var audioCapture = AudioCapture.shared
 
     var body: some View {
@@ -192,6 +200,7 @@ private struct MenuBarMenuContent: View {
 
         Divider()
 
+        UpdateCommand(updates: updates)
         Button("Завершить") { NSApplication.shared.terminate(nil) }
     }
 }

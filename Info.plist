@@ -15,6 +15,16 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>SUPublicEDKey</key>
+	<string>Ca/oQuJWvIA9hntalG4xMIoXR6qxuX1yO6TMMEHscRE=</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUSignedFeedFailureExpirationInterval</key>
+	<integer>0</integer>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>

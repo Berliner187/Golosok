@@ -16,12 +16,6 @@ struct SoundEffect {
     static func playStop() { LuxurySoundSynth.shared.playStop() }
 }
 
-struct UpdateInfo: Codable {
-    let version: String
-    let codename: String
-    let url: URL
-}
-
 /// Настройки поведения аудиозахвата и приложения, изолированные от состояния записи/истории.
 final class AudioPreferencesStore: ObservableObject {
     static let shared = AudioPreferencesStore()
@@ -144,12 +138,6 @@ class AudioCapture: NSObject, ObservableObject {
     @MainActor private(set) lazy var recordingState = RecordingState()
     @MainActor var isRecording: Bool { recordingState.phase == .recording }
 
-    // АПДЕЙТЫ
-    @Published var updateInfo: UpdateInfo? = nil
-    @Published var isDownloadingUpdate = false
-    @Published var updateProgressText: String = ""
-    private var downloadTask: URLSessionDownloadTask?
-    
     let playback = PlaybackState()
     var playingItemId: UUID? {
         get { playback.playingItemId }
@@ -211,15 +199,6 @@ class AudioCapture: NSObject, ObservableObject {
         super.init()
         _ = AudioPreferencesStore.shared
 
-        let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        if let lastActive = UserDefaults.standard.string(forKey: "lastActiveVersion"), lastActive != currentVer {
-            UserDefaults.standard.removeObject(forKey: "cachedUpdateInfo")
-            UserDefaults.standard.removeObject(forKey: "updateCheckETag")
-            UserDefaults.standard.removeObject(forKey: "lastUpdateCheckAt")
-            DispatchQueue.main.async { self.updateInfo = nil }
-        }
-        UserDefaults.standard.set(currentVer, forKey: "lastActiveVersion")
-
         loadHistory()
         NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
@@ -230,9 +209,6 @@ class AudioCapture: NSObject, ObservableObject {
                 Telemetry.shared.event("mic_disconnected_mid_recording", ["device_uid": device.uniqueID])
                 self.cancelRecording()
             }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in
-            self?.checkUpdates()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
             guard self != nil else { return }
@@ -284,7 +260,7 @@ class AudioCapture: NSObject, ObservableObject {
 
     @MainActor
     func startRecording(pushToTalk: Bool = false) {
-        guard !SplashGate.shared.isActive, recordingState.phase == .idle else { return }
+        guard !AppActivity.shared.terminating, !SplashGate.shared.isActive, recordingState.phase == .idle else { return }
         recordingState.phase = .starting
 
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -535,7 +511,7 @@ class AudioCapture: NSObject, ObservableObject {
 
     @MainActor
     func importAndTranscribeFile() {
-        guard recordingState.phase == .idle else {
+        guard !AppActivity.shared.terminating, recordingState.phase == .idle else {
             SoundEffect.playCancel()
             return
         }
@@ -556,7 +532,7 @@ class AudioCapture: NSObject, ObservableObject {
     
     @MainActor
     func importFiles(_ urls: [URL]) {
-        guard recordingState.phase == .idle else {
+        guard !AppActivity.shared.terminating, recordingState.phase == .idle else {
             SoundEffect.playCancel()
             return
         }
@@ -1395,6 +1371,7 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
+    @MainActor
     private func pasteToActiveApp() {
         guard autoPasteEnabled else { return }
         guard AXIsProcessTrusted() else {
@@ -1405,7 +1382,9 @@ class AudioCapture: NSObject, ObservableObject {
         guard let target = pasteTarget else { return }
         let pid = target.processIdentifier
         target.activate()
+        AppActivity.shared.beginTask()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            defer { AppActivity.shared.finishTask() }
             guard self.canAcceptPaste(pid: pid) else {
                 AppLogger.shared.info("Paste", "Вставка пропущена: под фокусом нет редактируемого поля", details: target.localizedName)
                 Telemetry.shared.event("paste_skipped", ["paste_reason": "no_focus"])
@@ -1572,92 +1551,6 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
-func checkUpdates(force: Bool = false) {
-        let lastCheck = UserDefaults.standard.object(forKey: "lastUpdateCheckAt") as? Date
-        let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-
-        if !force, let lastCheck, Date().timeIntervalSince(lastCheck) < 4 * 3600 {
-            if let data = UserDefaults.standard.data(forKey: "cachedUpdateInfo") {
-                if let cached = try? JSONDecoder().decode(UpdateInfo.self, from: data),
-                   Self.compareVersions(cached.version, currentVer) == .orderedDescending {
-                    DispatchQueue.main.async { self.updateInfo = cached }
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "cachedUpdateInfo")
-                    DispatchQueue.main.async { self.updateInfo = nil }
-                }
-            }
-            return
-        }
-        guard let url = URL(string: "https://api.github.com/repos/Berliner187/Golosok/releases/latest") else { return }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10.0)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        if let etag = UserDefaults.standard.string(forKey: "updateCheckETag") {
-            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
-        }
-        URLSession.shared.dataTask(with: request) { data, response, _ in
-            let http = response as? HTTPURLResponse
-            if http?.statusCode == 304 {
-                UserDefaults.standard.set(Date(), forKey: "lastUpdateCheckAt")
-                return
-            }
-            if let etag = http?.value(forHTTPHeaderField: "Etag") {
-                UserDefaults.standard.set(etag, forKey: "updateCheckETag")
-            }
-            defer { UserDefaults.standard.set(Date(), forKey: "lastUpdateCheckAt") }
-            guard let data = data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tagName = json["tag_name"] as? String, let releaseName = json["name"] as? String,
-                  let assets = json["assets"] as? [[String: Any]],
-                  let firstAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".dmg") == true }),
-                  let downloadUrlString = firstAsset["browser_download_url"] as? String,
-                  let downloadUrl = URL(string: downloadUrlString) else { return }
-            let result: UpdateInfo?
-            if Self.compareVersions(tagName, currentVer) == .orderedDescending {
-                let codename = releaseName.components(separatedBy: " ").last ?? "UPDATE"
-                result = UpdateInfo(version: tagName, codename: codename.uppercased(), url: downloadUrl)
-            } else {
-                result = nil
-                UserDefaults.standard.removeObject(forKey: "updateCheckETag")
-            }
-            if let result, let encoded = try? JSONEncoder().encode(result) {
-                UserDefaults.standard.set(encoded, forKey: "cachedUpdateInfo")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "cachedUpdateInfo")
-            }
-            DispatchQueue.main.async { self.updateInfo = result }
-        }.resume()
-    }
-
-    static func compareVersions(_ a: String, _ b: String) -> ComparisonResult {
-        let cleanA = a.replacingOccurrences(of: "v", with: "")
-        let cleanB = b.replacingOccurrences(of: "v", with: "")
-        let ta = cleanA.split(separator: ".").compactMap { Int($0) }
-        let tb = cleanB.split(separator: ".").compactMap { Int($0) }
-        let n = max(ta.count, tb.count)
-        for i in 0..<n {
-            let av = i < ta.count ? ta[i] : 0
-            let bv = i < tb.count ? tb[i] : 0
-            if av != bv { return av < bv ? .orderedAscending : .orderedDescending }
-        }
-        return .orderedSame
-    }
-    
-    func cancelUpdateDownload() {
-        downloadTask?.cancel()
-        downloadTask = nil
-        DispatchQueue.main.async { self.isDownloadingUpdate = false; self.updateProgressText = "" }
-    }
-    
-    func downloadAndInstallUpdate() {
-        guard let updateUrl = updateInfo?.url else { return }
-        DispatchQueue.main.async { self.isDownloadingUpdate = true; self.updateProgressText = "Подключение..." }
-        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("Golosok_Update.dmg")
-        if FileManager.default.fileExists(atPath: dest.path) { try? FileManager.default.removeItem(at: dest) }
-        let config = URLSessionConfiguration.default
-        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        downloadTask = session.downloadTask(with: updateUrl)
-        downloadTask?.resume()
-    }
-    
     func deleteItem(at index: Int) {
         let item = history[index]
         history.remove(at: index)
@@ -1802,29 +1695,5 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
             audioConverter = nil
             audioOutputFile = nil
         }
-    }
-}
-
-extension AudioCapture: URLSessionDownloadDelegate {
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        let mbWritten = Double(totalBytesWritten) / (1024.0 * 1024.0)
-        let mbTotal = Double(totalBytesExpectedToWrite) / (1024.0 * 1024.0)
-        let percent = Int(progress * 100.0)
-        let text = String(format: "%.0f / %.0f МБ (%d%%)", mbWritten, mbTotal, percent)
-        DispatchQueue.main.async { self.updateProgressText = text }
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("Golosok_Update.dmg")
-        if FileManager.default.fileExists(atPath: dest.path) { try? FileManager.default.removeItem(at: dest) }
-        do {
-            try FileManager.default.moveItem(at: location, to: dest)
-            DispatchQueue.main.async {
-                self.isDownloadingUpdate = false
-                self.updateProgressText = "Открытие..."
-                NSWorkspace.shared.open(dest)
-            }
-        } catch { DispatchQueue.main.async { self.isDownloadingUpdate = false; self.updateProgressText = "Ошибка" } }
     }
 }
