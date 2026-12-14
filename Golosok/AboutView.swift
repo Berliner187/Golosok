@@ -1,10 +1,10 @@
 import SwiftUI
+import GolosokUpdates
 
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @EnvironmentObject private var updater: AppUpdater
-    @State private var showUpdateSheet = false
+    @Environment(UpdateCoordinator.self) private var updates
     
     var body: some View {
         VStack(spacing: 20) {
@@ -19,7 +19,7 @@ struct AboutView: View {
                     .font(UIStyleFont.display(size: 20, weight: .bold))
                     .foregroundColor(.uiInk)
                 
-                UIBadge(text: updater.currentVersionStr)
+                Text(updates.version).font(.system(.caption, design: .monospaced))
             }
             
             // 2. ОПИСАНИЕ
@@ -61,12 +61,11 @@ struct AboutView: View {
                     }
                 }
 
-                AboutLinkButton(title: "Обновление", icon: "arrow.triangle.2.circlepath") {
-                    showUpdateSheet = true
+                AboutLinkButton(title: "Проверить обновления…", icon: "arrow.triangle.2.circlepath") {
+                    updates.check()
                 }
-            }
-            .sheet(isPresented: $showUpdateSheet) {
-                UpdateView(updater: updater)
+                .disabled(!updates.canCheck || updates.policy.waiting)
+                .opacity(updates.canCheck && !updates.policy.waiting ? 1 : 0.5)
             }
             
             Divider().background(Color.uiHairline)

@@ -1,4 +1,5 @@
 import SwiftUI
+import GolosokUpdates
 
 enum SettingsSection: CaseIterable, Hashable {
     case general, recording, recognition, ai, account, data, about
@@ -62,6 +63,7 @@ struct SettingsView: View {
     @ObservedObject var prefs = AudioPreferencesStore.shared
     @ObservedObject var microphones = MicrophoneStore.shared
     @ObservedObject var permissions = PermissionManager.shared
+    @Environment(UpdateCoordinator.self) private var updates
     @ObservedObject var language = LanguageSettings.shared
     @ObservedObject var theme = ThemeSettings.shared
     @ObservedObject var models = ModelStore.shared
@@ -194,6 +196,7 @@ struct SettingsView: View {
                     .init("Русский", value: AppLanguage.ru),
                     .init("English", value: AppLanguage.en)
                 ], width: 140)
+                .disabled(updates.sessionInProgress || updates.policy.waiting || !updates.policy.canTerminate)
             }
 
             Divider().background(Color.uiHairline)
@@ -515,6 +518,9 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         sectionCard(.about) {
+            UpdateSettingsView()
+            Divider().background(Color.uiHairline)
+
             HStack {
                 Text("О программе Golosok")
                     .font(UIStyleFont.body(size: 13, weight: .medium))

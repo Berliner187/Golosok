@@ -1345,6 +1345,7 @@
       }
     },
     "Автообновление • Sparkle" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1600,6 +1601,16 @@
         }
       }
     },
+    "В этой сборке обновления отключены." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates are disabled in this build."
+          }
+        }
+      }
+    },
     "ВАШ ТЕМП" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1613,6 +1624,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ВАШ ТЕМП"
+          }
+        }
+      }
+    },
+    "Версия %@ (сборка %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ (build %@)"
           }
         }
       }
@@ -1757,22 +1778,6 @@
         }
       }
     },
-    "Всё время" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All time"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Всё время"
-          }
-        }
-      }
-    },
     "Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить." : {
       "localizations" : {
         "en" : {
@@ -1802,6 +1807,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ВСЕГО ЗАМЕТОК"
+          }
+        }
+      }
+    },
+    "Всё время" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All time"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё время"
           }
         }
       }
@@ -2019,6 +2040,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ГОЛОСОК ™2026"
+          }
+        }
+      }
+    },
+    "Голосок ещё работает" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Golosok is still busy"
+          }
+        }
+      }
+    },
+    "Голосок перезапустится, когда закончит работу." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Golosok will restart when it finishes the current task."
           }
         }
       }
@@ -2365,6 +2406,16 @@
         }
       }
     },
+    "Завершите запись или дождитесь окончания обработки и загрузки файлов." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish recording or wait for processing and downloads to complete."
+          }
+        }
+      }
+    },
     "Завершить" : {
       "localizations" : {
         "en" : {
@@ -2413,7 +2464,18 @@
         }
       }
     },
+    "Загружать обновления и устанавливать при выходе" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download updates and install on quit"
+          }
+        }
+      }
+    },
     "Загрузить" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3967,6 +4029,7 @@
       }
     },
     "Обновление" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3977,6 +4040,7 @@
       }
     },
     "Обновление Голосок" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4676,6 +4740,7 @@
       }
     },
     "Позже" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4857,6 +4922,16 @@
         }
       }
     },
+    "Последняя проверка: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last checked: %@"
+          }
+        }
+      }
+    },
     "Предупреждения" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4944,6 +5019,7 @@
       }
     },
     "Проверить обновления" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4953,7 +5029,18 @@
         }
       }
     },
+    "Проверить обновления…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates…"
+          }
+        }
+      }
+    },
     "Проверить снова" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4976,6 +5063,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Проверка токена…"
+          }
+        }
+      }
+    },
+    "Проверять обновления автоматически" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically check for updates"
           }
         }
       }
@@ -5718,6 +5815,7 @@
       }
     },
     "Скачивание..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6458,6 +6556,7 @@
       }
     },
     "Установить и перезапустить" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		C4F2FF3F30166DA8006F9170 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = C4F2FF3E30166DA1006F9170 /* README.md */; };
-		C4F2FF4C30167000006F9170 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = C4F2FF4B30167000006F9170 /* Sparkle */; };
+		C4F2FF4C30167000006F9170 /* GolosokUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = C4F2FF4B30167000006F9170 /* GolosokUpdates */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,6 +29,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		ABC233E629B263D9F54BEF01 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
 		C4F2FEF930165037006F9170 /* Golosok.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Golosok.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C4F2FF0730165038006F9170 /* GolosokTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GolosokTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C4F2FF1130165038006F9170 /* GolosokUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GolosokUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -58,7 +59,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C4F2FF4C30167000006F9170 /* Sparkle in Frameworks */,
+				C4F2FF4C30167000006F9170 /* GolosokUpdates in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -82,6 +83,7 @@
 		C4F2FEF030165037006F9170 = {
 			isa = PBXGroup;
 			children = (
+				ABC233E629B263D9F54BEF01 /* Version.xcconfig */,
 				C4F2FF3E30166DA1006F9170 /* README.md */,
 				C4F2FEFB30165037006F9170 /* Golosok */,
 				C4F2FF0A30165038006F9170 /* GolosokTests */,
@@ -128,7 +130,7 @@
 			);
 			name = Golosok;
 			packageProductDependencies = (
-				C4F2FF4B30167000006F9170 /* Sparkle */,
+				C4F2FF4B30167000006F9170 /* GolosokUpdates */,
 			);
 			productName = Golosok;
 			productReference = C4F2FEF930165037006F9170 /* Golosok.app */;
@@ -213,7 +215,7 @@
 			mainGroup = C4F2FEF030165037006F9170;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				C4F2FF4A30167000006F9170 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				C4F2FF4A30167000006F9170 /* XCLocalSwiftPackageReference "Packages/GolosokUpdates" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C4F2FEFA30165037006F9170 /* Products */;
@@ -344,7 +346,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Голосок просит микрофон для транскрипции";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -402,7 +404,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Голосок просит микрофон для транскрипции";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -412,15 +414,16 @@
 		};
 		C4F2FF1C30165038006F9170 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = ABC233E629B263D9F54BEF01 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = GolosokIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSUIElement = NO;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Голосок просит микрофон для транскрипции";
@@ -429,7 +432,6 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = "1.15.0-alpha.2";
 				PRODUCT_BUNDLE_IDENTIFIER = "kozak-developer.Golosok";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -440,15 +442,16 @@
 		};
 		C4F2FF1D30165038006F9170 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = ABC233E629B263D9F54BEF01 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = GolosokIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_LSUIElement = NO;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Голосок просит микрофон для транскрипции";
@@ -457,7 +460,6 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = "1.15.0-alpha.2";
 				PRODUCT_BUNDLE_IDENTIFIER = "kozak-developer.Golosok";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -473,7 +475,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "kozak-developer.GolosokTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -490,7 +492,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "kozak-developer.GolosokTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -571,22 +573,18 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		C4F2FF4A30167000006F9170 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/sparkle-project/Sparkle.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.6.4;
-			};
+/* Begin XCLocalSwiftPackageReference section */
+		C4F2FF4A30167000006F9170 /* XCLocalSwiftPackageReference "Packages/GolosokUpdates" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/GolosokUpdates;
 		};
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		C4F2FF4B30167000006F9170 /* Sparkle */ = {
+		C4F2FF4B30167000006F9170 /* GolosokUpdates */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = C4F2FF4A30167000006F9170 /* XCRemoteSwiftPackageReference "Sparkle" */;
-			productName = Sparkle;
+			package = C4F2FF4A30167000006F9170 /* XCLocalSwiftPackageReference "Packages/GolosokUpdates" */;
+			productName = GolosokUpdates;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

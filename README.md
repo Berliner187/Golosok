@@ -39,7 +39,7 @@ Instant text input via `⌥ + Space` and offline media file transcription.
 
 | Component | Specification |
 | :--- | :--- |
-| **OS** | macOS 13.0+ (Ventura, Sonoma, Sequoia) |
+| **OS** | macOS 14.0+ |
 | **Hardware** | Apple Silicon (M1 / M2 / M3 / M4 / M5) |
 | **Model Engine** | GigaAM v4 RNN-T (GGUF Q8_0) / Whisper Large v3 |
 | **RAM (Idle)** | ~70 MB |
@@ -48,7 +48,7 @@ Instant text input via `⌥ + Space` and offline media file transcription.
 
 ## Installation
 
-1. Download the latest `Golosok.dmg` from the [Releases](../../releases) section.
+1. Download the archive from [Releases](../../releases) and open it.
 2. Drag `Golosok.app` into your `/Applications` folder.
 
 **Bypassing macOS Gatekeeper:**  
@@ -59,6 +59,10 @@ xattr -cr /Applications/Golosok.app
 ```
 
 *(GUI Alternative: Control + Right-click on the app icon -> Open -> Confirm).*
+
+## Updates
+
+If you have 1.15.0-alpha.2 or earlier, replace Golosok in Applications once. Starting with 1.15.0-alpha.3, choose **Golosok → Check for Updates…**. You can also enable automatic installation on quit in Settings.
 
 ## System Permissions
 

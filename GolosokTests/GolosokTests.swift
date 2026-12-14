@@ -36,134 +36,106 @@ struct GolosokTests {
         #expect(result == "— Привет.\n\n— Здравствуй!")
     }
 
-    // MARK: - DashboardCalculator
+    // MARK: - DashboardBuilder
 
-    @Test func emptyHistoryProducesZeroedStats() {
-        let stats = DashboardCalculator.calculate(from: [])
-        #expect(stats.totalNotes == 0)
-        #expect(stats.hoursSaved == "0.00")
+    private var today: Date {
+        Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000))
+    }
+
+    private func note(daysAgo: Int = 0, hour: Int = 10, seconds: Double = 5,
+                      chars: Int = 10, words: Int = 1, speedup: Double = 0) -> ParsedNote {
+        let cal = Calendar.current
+        let day = cal.date(byAdding: .day, value: -daysAgo, to: today)!
+        let date = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day)!
+        return ParsedNote(date: date, day: day, hour: hour,
+                          weekday: (cal.component(.weekday, from: date) + 5) % 7,
+                          secs: seconds, chars: chars, words: words, speedup: speedup)
+    }
+
+    private func dashboard(_ notes: [ParsedNote], range: StatsRange = .all) throws -> DashboardStats {
+        try #require(DashboardBuilder.build(notes: notes, totalCount: notes.count, now: today)[range])
+    }
+
+    @Test func emptyHistoryProducesZeroedStats() throws {
+        let stats = try dashboard([])
+        #expect(stats.notes == 0)
+        #expect(stats.savedMinutes == 0)
         #expect(stats.levelName == String(localized: "НОВИЧОК"))
-        #expect(stats.wpm == 0)
+        #expect(stats.speedAvg == nil)
     }
 
-    @Test func historyStatsAreAggregated() {
-        let items = [
-            TranscriptionItem(date: "05.08.2026, 10:00", text: "Привет как дела", duration: "10.5 сек", speedup: 12.0),
-            TranscriptionItem(date: "05.08.2026, 11:00", text: "Второй текст", duration: "2.0 мин", speedup: 8.0)
-        ]
-        let stats = DashboardCalculator.calculate(from: items)
-        #expect(stats.totalNotes == 2)
-        #expect(stats.totalMinutes == "2.2")
-        #expect(stats.wpm == 130)
+    @Test func historyStatsAreAggregated() throws {
+        let first = try #require(DashboardStatsStore.parseSeconds("10.5 сек"))
+        let second = try #require(DashboardStatsStore.parseSeconds("2.0 мин"))
+        let stats = try dashboard([note(seconds: first, words: 3, speedup: 12),
+                                   note(seconds: second, words: 2, speedup: 8)])
+        #expect(stats.notes == 2)
+        #expect(stats.words == 5)
+        #expect(stats.speechSeconds == 130.5)
+        #expect(stats.speedAvg == 10)
     }
 
-    @Test func weeklyTrendCountsAllNotes() {
-        let calendar = Calendar.current
-        let now = Date()
-        let comps = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-        var mondayComp = DateComponents()
-        mondayComp.weekday = 2
-        mondayComp.weekOfYear = comps.weekOfYear
-        mondayComp.yearForWeekOfYear = comps.yearForWeekOfYear
-        let monday = calendar.date(from: mondayComp)!
-        let tuesday = calendar.date(byAdding: .day, value: 1, to: monday)!
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-
-        let items = [
-            TranscriptionItem(date: formatter.string(from: monday), text: "Один", duration: "5.0 сек"),
-            TranscriptionItem(date: formatter.string(from: monday), text: "Два", duration: "5.0 сек"),
-            TranscriptionItem(date: formatter.string(from: tuesday), text: "Три", duration: "5.0 сек")
-        ]
-        let stats = DashboardCalculator.calculate(from: items)
-        let totalCounted = stats.weeklyTrend.reduce(0) { $0 + $1.count }
-        let totalChars = stats.weeklyTrend.reduce(0) { $0 + $1.chars }
-        #expect(totalCounted == 3)
-        #expect(totalChars == 10)
+    @Test func weeklyTrendCountsAllNotes() throws {
+        let stats = try dashboard([note(daysAgo: 1), note(daysAgo: 1), note()], range: .week)
+        #expect(stats.notes == 3)
+        #expect(stats.heatActiveDays == 2)
+        #expect(stats.streak == 2)
     }
 
-    @Test func timeOfDayBucketsByHour() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let cal = Calendar.current
-        func dated(_ hour: Int) -> String {
-            let d = cal.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
-            return formatter.string(from: d)
-        }
-        let items = [
-            TranscriptionItem(date: dated(7), text: "а", duration: "5.0 сек"),
-            TranscriptionItem(date: dated(14), text: "б", duration: "5.0 сек"),
-            TranscriptionItem(date: dated(21), text: "в", duration: "5.0 сек"),
-            TranscriptionItem(date: dated(2), text: "г", duration: "5.0 сек")
-        ]
-        let stats = DashboardCalculator.calculate(from: items, range: .all)
-        #expect(stats.timeOfDay.map(\.count) == [1, 1, 1, 1])
+    @Test func timeOfDayBucketsByHour() throws {
+        let hours = [7, 14, 21, 2]
+        let stats = try dashboard(hours.map { note(hour: $0) })
+        #expect(hours.map { stats.hourly[$0] } == [1, 1, 1, 1])
+        #expect(stats.hourly.reduce(0, +) == 4)
     }
 
-    @Test func sizeHistogramBucketsChars() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let now = formatter.string(from: Date())
-        let items = [
-            TranscriptionItem(date: now, text: String(repeating: "а", count: 50), duration: "5.0 сек"),
-            TranscriptionItem(date: now, text: String(repeating: "б", count: 500), duration: "5.0 сек")
-        ]
-        let stats = DashboardCalculator.calculate(from: items, range: .all)
-        #expect(stats.sizeHistogram[0].count == 1)
-        #expect(stats.sizeHistogram[2].count == 1)
+    @Test func savedTimeUsesCharacterCounts() throws {
+        let stats = try dashboard([note(seconds: 60, chars: 50), note(seconds: 60, chars: 500)])
+        #expect(stats.savedMinutes == 1.5)
+        #expect(stats.savedSeries.last == 1.5)
     }
 
-    @Test func rangeFiltersOldNotes() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let cal = Calendar.current
-        let today = formatter.string(from: Date())
-        let oldDay = cal.date(byAdding: .day, value: -10, to: Date())!
-        let old = formatter.string(from: oldDay)
-        let items = [
-            TranscriptionItem(date: today, text: "сегодня", duration: "5.0 сек"),
-            TranscriptionItem(date: old, text: "старое", duration: "5.0 сек")
-        ]
-        let week = DashboardCalculator.calculate(from: items, range: .week)
-        let all = DashboardCalculator.calculate(from: items, range: .all)
-        #expect(week.sizeHistogram.reduce(0) { $0 + $1.count } == 1)
-        #expect(all.sizeHistogram.reduce(0) { $0 + $1.count } == 2)
-        #expect(week.weekdayAggregate.reduce(0) { $0 + $1.count } == 1)
+    @Test func rangeFiltersOldNotes() throws {
+        let notes = [note(), note(daysAgo: 10)]
+        let week = try dashboard(notes, range: .week)
+        let all = try dashboard(notes)
+        #expect(week.notes == 1)
+        #expect(all.notes == 2)
+        #expect(week.deltaNotes == 0)
     }
 
-    @Test func activityCountsTheRightDay() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let cal = Calendar.current
-        let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
-        let items = [
-            TranscriptionItem(date: formatter.string(from: noon), text: "а", duration: "5.0 сек"),
-            TranscriptionItem(date: formatter.string(from: noon.addingTimeInterval(3600)), text: "б", duration: "5.0 сек")
-        ]
-        let stats = DashboardCalculator.calculate(from: items, range: .all)
-        let day = cal.startOfDay(for: noon)
-        let cell = stats.activity.first { $0.date == day }
+    @Test func activityCountsTheRightDay() throws {
+        let stats = try dashboard([note(hour: 12), note(hour: 13)])
+        let cell = stats.heat.flatMap { $0.days }.first { $0.date == today }
         #expect(cell?.count == 2)
     }
 
-    @Test func levelProgressTargetsNextThreshold() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let now = formatter.string(from: Date())
-        let items = (0..<5).map { _ in TranscriptionItem(date: now, text: "а", duration: "5.0 сек") }
-        let stats = DashboardCalculator.calculate(from: items)
-        #expect(stats.levelProgress.nextThreshold == 6)
-        #expect(stats.levelProgress.isMaxed == false)
+    @Test func levelProgressTargetsNextThreshold() throws {
+        let stats = try dashboard(Array(repeating: note(), count: 5))
+        #expect(stats.levelNext == 6)
+        #expect(stats.levelCount == 5)
     }
 
-    @Test func activityWindowMatchesSelectedRange() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        let items = [TranscriptionItem(date: formatter.string(from: Date()), text: "а", duration: "5.0 сек")]
-        let stats = DashboardCalculator.calculate(from: items, range: .all)
-        #expect(stats.activity.count == 84)
-        let week = DashboardCalculator.calculate(from: items, range: .week)
-        #expect(week.activity.count == 7)
+    @Test func activityWindowMatchesSelectedRange() throws {
+        let week = try dashboard([note()], range: .week)
+        let month = try dashboard([note()], range: .month)
+        #expect(week.savedSeries.count == 7)
+        #expect(month.savedSeries.count == 30)
+        #expect(week.heat.count == DashboardBuilder.heatWeeks)
+    }
+
+    // MARK: - Update configuration
+
+    @Test func updateConfigurationIsInBuiltApplication() throws {
+        let info = try #require(Bundle.main.infoDictionary)
+        #expect(info["SUFeedURL"] as? String == "https://golosok.space/appcast.xml")
+        let key = try #require(info["SUPublicEDKey"] as? String)
+        #expect(Data(base64Encoded: key)?.count == 32)
+        #expect(info["SUVerifyUpdateBeforeExtraction"] as? Bool == true)
+        #expect(info["SURequireSignedFeed"] as? Bool == true)
+        #expect(info["SUAutomaticallyUpdate"] as? Bool == false)
+        let build = try #require(info["CFBundleVersion"] as? String)
+        #expect((Int(build) ?? 0) >= 3)
     }
 
     // MARK: - Synced word alignment
@@ -303,16 +275,6 @@ struct GolosokTests {
     @Test func subtitleTimestampsFormat() {
         #expect(AudioCapture.srtTime(3661.5) == "01:01:01,500")
         #expect(AudioCapture.vttTime(3661.5) == "01:01:01.500")
-    }
-
-    // MARK: - Version comparison (update check)
-
-    @Test func versionComparisonHandlesSuffixes() {
-        #expect(AudioCapture.compareVersions("v1.12.2", "1.12.1") == .orderedDescending)
-        #expect(AudioCapture.compareVersions("1.10.0", "1.12.1") == .orderedAscending)
-        #expect(AudioCapture.compareVersions("1.12.1", "1.12.1") == .orderedSame)
-        #expect(AudioCapture.compareVersions("2.0", "1.99.9") == .orderedDescending)
-        #expect(AudioCapture.compareVersions("1.0", "1.0.1") == .orderedAscending)
     }
 
     // MARK: - Transcript search (⌘ + F)

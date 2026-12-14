@@ -10,3 +10,7 @@ Golosok.xcodeproj/project.pbxproj
 /.kimi-tmp
 /.venv
 *.md
+
+/dist/
+/Packages/GolosokUpdates/.build/
+*.ogg

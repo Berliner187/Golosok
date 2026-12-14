@@ -1,4 +1,5 @@
 import SwiftUI
+import GolosokUpdates
 
 /// Дашборд. Экран только читает готовый результат из `DashboardStatsStore` (расчёт — в фоне, прогрев — на запуске),
 /// поэтому открывается мгновенно. Сам `DashboardView` не подписан на `AudioCapture`: от записи и плеера он не перерисовывается.
@@ -77,35 +78,22 @@ struct DashboardView: View {
     }
 }
 
-// MARK: - Баннер обновления (логика прежняя, вынесен отдельно)
+// MARK: - Баннер обновления
 
 struct DashUpdateBanner: View {
-    @ObservedObject var audioCapture = AudioCapture.shared
+    @Environment(UpdateCoordinator.self) private var updates
 
     var body: some View {
-        if let update = audioCapture.updateInfo {
-            HStack(spacing: 6) {
-                if audioCapture.isDownloadingUpdate {
-                    ProgressView().scaleEffect(0.6)
-                    Text(audioCapture.updateProgressText.isEmpty ? LocalizedStringKey("Скачивание...") : LocalizedStringKey(audioCapture.updateProgressText))
-                        .font(UIStyleFont.body(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                    Button(action: { audioCapture.cancelUpdateDownload() }) {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.white.opacity(0.8))
-                    }.buttonStyle(.plain)
-                } else {
-                    Button(action: { audioCapture.downloadAndInstallUpdate() }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.down.circle.fill")
-                            Text(String(format: String(localized: "Доступна %@"), update.codename))
-                        }
-                        .font(UIStyleFont.body(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                    }.buttonStyle(.plain)
-                }
+        if let version = updates.availableVersion {
+            Button { updates.check() } label: {
+                Label("Доступна \(version)", systemImage: "arrow.down.circle.fill")
+                    .font(UIStyleFont.body(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color.uiWarn).cornerRadius(12)
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.uiWarn).cornerRadius(12)
+            .buttonStyle(.plain)
+            .disabled(!updates.canCheck || updates.policy.waiting)
         }
     }
 }

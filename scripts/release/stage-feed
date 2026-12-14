@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Stage the signed feed in the local website checkout after the DMG is public."""
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from xml.etree import ElementTree
+import os
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+VERIFY = ROOT / 'scripts/release/verify.swift'
+NAMESPACE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
+
+
+def fetch(url, size, path):
+    subprocess.run(['curl', '--fail', '--location', '--proto', '=https', '--max-time', '600',
+                    '--max-filesize', size, '--output', path, url], check=True)
+
+
+def stage(output, website, download=fetch):
+    destination = website / 'core/appcast.xml'
+    with TemporaryDirectory() as temp:
+        candidate = Path(temp) / 'appcast.xml'
+        candidate.write_bytes((output / 'appcast.xml').read_bytes())
+        item, = ElementTree.parse(candidate).findall('./channel/item')
+        build = int(item.findtext(NAMESPACE + 'version'))
+        version = item.findtext(NAMESPACE + 'shortVersionString')
+        for current in ElementTree.parse(destination).findall('./channel/item'):
+            if build <= int(current.findtext(NAMESPACE + 'version')):
+                sys.exit('The new build must be newer than the published one')
+        asset = item.find('enclosure')
+        url = asset.attrib['url']
+        if url != f'https://github.com/Berliner187/Golosok/releases/download/v{version}/Golosok-{version}.dmg':
+            sys.exit('Unexpected release URL')
+        archive = Path(temp) / Path(url).name
+        download(url, asset.attrib['length'], archive)
+        # Verify the actual remote bytes, not just the local image.
+        subprocess.run(['swift', VERIFY, temp], check=True)
+        with NamedTemporaryFile(dir=destination.parent, delete=False) as staged:
+            staged.write(candidate.read_bytes())
+            os.fchmod(staged.fileno(), 0o644)
+        os.replace(staged.name, destination)
+        print(f'Staged {version} in {destination}. Deploy the website separately.')
+
+
+if __name__ == '__main__':
+    versions = (ROOT / 'Version.xcconfig').read_text().splitlines()
+    version = next(line.split('=', 1)[1].strip() for line in versions if line.startswith('MARKETING_VERSION'))
+    stage(ROOT / 'dist' / version, ROOT.parent / 'golos')
