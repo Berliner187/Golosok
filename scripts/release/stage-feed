@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from xml.etree import ElementTree
 import os
+import re
 import subprocess
 import sys
 
@@ -26,7 +27,10 @@ def stage(output, website, download=fetch):
         item, = ElementTree.parse(candidate).findall('./channel/item')
         build = int(item.findtext(NAMESPACE + 'version'))
         version = item.findtext(NAMESPACE + 'shortVersionString')
-        for current in ElementTree.parse(destination).findall('./channel/item'):
+        if not re.fullmatch(r'\d+\.\d+\.\d+(-(beta|rc)\.\d+)?', version):
+            sys.exit('Only beta, RC and stable releases may enter the public feed')
+        previous = destination.read_bytes()
+        for current in ElementTree.fromstring(previous).findall('./channel/item'):
             if build <= int(current.findtext(NAMESPACE + 'version')):
                 sys.exit('The new build must be newer than the published one')
         asset = item.find('enclosure')
@@ -37,6 +41,8 @@ def stage(output, website, download=fetch):
         download(url, asset.attrib['length'], archive)
         # Verify the actual remote bytes, not just the local image.
         subprocess.run(['swift', VERIFY, temp], check=True)
+        if destination.read_bytes() != previous:
+            sys.exit('Feed changed during download. Check the website checkout and retry')
         with NamedTemporaryFile(dir=destination.parent, delete=False) as staged:
             staged.write(candidate.read_bytes())
             os.fchmod(staged.fileno(), 0o644)

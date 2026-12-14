@@ -41,8 +41,10 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Feed) a
     threading.Thread(target=server.serve_forever, daemon=True).start()
     data = release.read_bytes()
     for number, server.feed, expected in (
+        (build - 1, initial.read_bytes(), "none"),
         (build, initial.read_bytes(), "none"),
         (build, data, "none"),
+        (build + 1, data, "none"),
         (build - 1, data, version),
         (build - 1, data.replace(b"<title>Golosok", b"<title>Invalid", 1), "invalid"),
     ):

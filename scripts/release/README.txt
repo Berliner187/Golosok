@@ -2,14 +2,11 @@
 
 Все команды запускаются из корня Golosok. Нужны Xcode, Python 3, ключ
 Sparkle в Связке ключей и соседняя папка ../golos с исходниками сайта.
+Для автоматической упаковки установите create-dmg через brew install create-dmg.
+При первом запуске разрешите управление Finder для оформления окна.
 Рабочая ветка может называться stage или main. Для Sparkle это не важно.
 
-Первый запуск сайта
-
-В проекте golos подготовлены core/appcast.py, core/appcast.xml,
-core/test_appcast.py и маршрут в core/urls.py. Сначала разверните эти
-изменения на golosok.space. Ветка stage относится только к приложению.
-В core/urls.py уже были другие локальные правки, проверьте diff перед коммитом.
+Проверка сайта перед выпуском
 
 В исходной ленте нет выпусков. Она уже подписана. Sparkle ответит,
 что обновлений нет. Даже для первого запуска сайт должен отдавать XML
@@ -18,18 +15,23 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
     curl -fsS https://golosok.space/appcast.xml | cmp - ../golos/core/appcast.xml
 
 Если команда ничего не вывела и завершилась с кодом 0, файлы совпадают.
+cmp сравнивает все байты. Если сайт добавил перевод строки после закрытия
+комментария sparkle-signatures, cmp покажет различие, хотя Sparkle проверит
+подпись. Не исправляйте XML вручную. Скачайте ответ и проверьте его через
+check-feed.py по инструкции ниже. При расхождении внутри подписанной части
+перед выпуском синхронизируйте локальную копию сайта с сервером.
 
 Каждый релиз
 
 1. Обновите Version.xcconfig. Пример следующей версии после alpha.3
 
-    MARKETING_VERSION = 1.15.0-alpha.4
+    MARKETING_VERSION = 1.15.0-beta.1
     CURRENT_PROJECT_VERSION = 4
 
    Первую строку пользователь увидит в приложении. По второй Sparkle
    определяет, есть ли обновление. Для каждого нового релиза увеличивайте
    число, включая переход на beta или стабильную версию. Не сбрасывайте его.
-   Например, если после alpha.4 сразу выходит 1.15.0, её номер сборки — 5.
+   Например, после beta.1 можно выпустить 1.15.0-rc.1 (5), затем 1.15.0 (6).
 
    Замените текст в scripts/release/notes.txt описанием изменений для
    пользователей. Он появится в окне Sparkle. Обновите локальную копию
@@ -42,19 +44,24 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
 
     scripts/release/build
 
+   Скрипт берёт фон из scripts/release/dmg_background.png и значок из
+   CFBundleIconFile приложения. Окно 600 × 400, значки по 100 пунктов,
+   Голосок в точке (140, 170), «Программы» в (460, 170).
+   Если упаковка прервётся, файлы с .preparing в имени не публикуйте.
+
    Либо собрать Release и оформить образ самому. Поместите Golosok.app
    в корень DMG. Закройте образ, затем передайте готовый файл скрипту
 
-    scripts/release/build "$HOME/Downloads/Golosok.dmg"
+    scripts/release/build "$HOME/Desktop/Golosok.dmg"
 
    Скрипт проверит версию приложения внутри образа, подпись, модель
    и утилиты. Своё оформление можно сохранить. Скрипт копирует готовый
    образ под версионным именем и не перепаковывает его.
 
-   Для примера с alpha.4 получатся два файла
+   Для beta.1 понадобятся два файла
 
-    dist/1.15.0-alpha.4/Golosok-1.15.0-alpha.4.dmg
-    dist/1.15.0-alpha.4/appcast.xml
+    dist/1.15.0-beta.1/Golosok-1.15.0-beta.1.dmg
+    dist/1.15.0-beta.1/appcast.xml
 
    При повторной сборке неопубликованного релиза перенесите старую папку
    версии из dist в архив. Уже опубликованные образы не заменяйте.
@@ -63,12 +70,22 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
    из которого собран релиз. Если работаете через stage, перенесите
    проверенные изменения в main перед выпуском из main.
 
-   В GitHub Releases создайте тег v1.15.0-alpha.4. Прикрепите только
-   Golosok-1.15.0-alpha.4.dmg из dist. Опубликуйте релиз. Черновик
+   В GitHub Releases создайте тег v1.15.0-beta.1. Прикрепите только
+   Golosok-1.15.0-beta.1.dmg из dist. Опубликуйте релиз. Черновик
    недоступен пользователям. После подписи менять DMG или его имя нельзя.
 
-   Пометка Pre-release в GitHub сама по себе не ограничивает Sparkle.
-   Версию из опубликованного XML увидят все клиенты этой ленты.
+   Альфы остаются локальными. Первый публичный выпуск — beta.1.
+   Если хотите показать beta.1 на дашборде 1.14.x, снимите отметку
+   Pre-release и выберите Set as latest release. Проверьте, что API отдаёт
+   тег v1.15.0-beta.1 и единственный DMG с нужным именем.
+
+    curl -fsS https://api.github.com/repos/Berliner187/Golosok/releases/latest | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["tag_name"], [a["name"] for a in r["assets"]])'
+
+   Старый дашборд запрашивает только /releases/latest, с кэшем до 4 часов.
+   GitHub исключает оттуда Pre-release. В alpha.1 и alpha.2 сломано
+   сравнение суффиксов, поэтому им нужна прямая ссылка на DMG.
+   Начиная с alpha.3 Sparkle сравнивает номер сборки. Версию из XML
+   увидят все клиенты этой ленты независимо от отметки Pre-release.
 
 4. Подготовьте обновление сайта
 
@@ -79,7 +96,7 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
    скрипт заменит ../golos/core/appcast.xml целиком. Сам сервер он не меняет.
 
    Что уже есть в подписанном XML
-   • sparkle:shortVersionString — 1.15.0-alpha.4
+   • sparkle:shortVersionString — 1.15.0-beta.1
    • sparkle:version — 4
    • sparkle:minimumSystemVersion — 14.0
    • sparkle:hardwareRequirements — arm64
@@ -88,7 +105,7 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
    • sparkle-signatures в конце файла — подпись самой ленты
 
    URL образа для этого примера
-   https://github.com/Berliner187/Golosok/releases/download/v1.15.0-alpha.4/Golosok-1.15.0-alpha.4.dmg
+   https://github.com/Berliner187/Golosok/releases/download/v1.15.0-beta.1/Golosok-1.15.0-beta.1.dmg
 
    Не вносите правки в XML, включая пробелы и переносы строк.
    На сервер не загружаются ключи или приложение. Для последующих выпусков
@@ -109,12 +126,13 @@ core/test_appcast.py и маршрут в core/urls.py. Сначала разв�
 
 Дополнительная проверка перед публикацией
 
-    swift scripts/release/verify.swift dist/1.15.0-alpha.4
+    swift scripts/release/verify.swift dist/1.15.0-beta.1
     swift test --package-path Packages/GolosokUpdates
-    python3 scripts/release/check-feed.py dist/DerivedData ../golos/core/appcast.xml dist/1.15.0-alpha.4/appcast.xml
+    curl -fsS https://golosok.space/appcast.xml -o dist/current-appcast.xml
+    python3 scripts/release/check-feed.py dist/DerivedData dist/current-appcast.xml dist/1.15.0-beta.1/appcast.xml
 
 Первая команда проверяет подписи DMG и XML по открытому ключу.
-Третья команда использует Release из автоматической сборки. Она проверяет
+Последняя команда использует Release из автоматической сборки. Она проверяет
 две ленты на localhost, выбор версии и отказ при изменении подписи. Ничего
 не устанавливает.
 

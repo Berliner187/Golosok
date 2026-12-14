@@ -1,0 +1,42 @@
+#!/bin/bash
+# Produce a decorated, ad hoc signed image. The source application stays untouched.
+set -euo pipefail
+root=$(cd "$(dirname "$0")" && pwd)
+app=${1:?Pass the path to Golosok.app}
+output=${2:?Pass a new DMG filename}
+background=${3:-"$root/dmg_background.png"}
+fail() { echo "$*" >&2; exit 1; }
+
+command -v create-dmg >/dev/null || fail "Install create-dmg first: brew install create-dmg"
+[[ ! -e "$output" && "$output" == *.dmg ]] || fail "Expected a new .dmg file: $output"
+[[ -f "$background" ]] || fail "Missing DMG background: $background"
+plist="$app/Contents/Info.plist"
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == kozak-developer.Golosok ]] || fail "Wrong application"
+version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+icon=$(plutil -extract CFBundleIconFile raw "$plist")
+[[ "$icon" != */* && -n "$icon" ]] || fail "Invalid CFBundleIconFile"
+icns="$app/Contents/Resources/${icon%.icns}.icns"
+[[ -s "$icns" ]] || fail "Missing volume icon: $icns"
+
+work=$(mktemp -d)
+trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$work"' EXIT
+ditto "$app" "$work/Golosok.app"
+if ! codesign --verify --deep --strict "$work/Golosok.app" 2>/dev/null; then
+    codesign --force --deep --sign - "$work/Golosok.app"
+fi
+codesign --verify --deep --strict "$work/Golosok.app"
+
+create-dmg \
+  --volname "Install Golosok $version" \
+  --volicon "$icns" \
+  --background "$background" \
+  --window-pos 200 120 \
+  --window-size 600 400 \
+  --icon-size 100 \
+  --icon "Golosok.app" 140 170 \
+  --hide-extension "Golosok.app" \
+  --app-drop-link 460 170 \
+  --no-internet-enable \
+  "$output" "$work"
+codesign --force --sign - "$output"
+codesign --verify "$output"

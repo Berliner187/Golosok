@@ -19,9 +19,6 @@ cleanup_volume() {
     if [[ -d "$work/mounted" ]]; then
         hdiutil detach "$work/mounted" || return 1
     fi
-    if [[ -d "$work/volume" ]]; then
-        python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$work/volume"
-    fi
     rmdir "$work"
 }
 trap cleanup_volume EXIT
@@ -31,6 +28,7 @@ if [[ -n "$image" ]]; then
 fi
 plist="$app/Contents/Info.plist"
 codesign --verify --deep --strict "$app"
+[[ -x "$app/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" ]] || fail "Missing Sparkle installer"
 [[ $(read_plist CFBundleIdentifier) == "$account" ]] || fail "Wrong application"
 [[ $(read_plist SUFeedURL) == https://golosok.space/appcast.xml ]] || fail "Wrong feed"
 [[ $(read_plist SUPublicEDKey) == "$("$bin/generate_keys" --account "$account" -p)" ]] || fail "Keychain public key mismatch"
@@ -64,20 +62,27 @@ for item in feed.findall('./channel/item'):
 PY
 fi
 
-mkdir "$out"
+# Keep a partial DMG or unsigned XML out of the final release directory.
+final="$out"
+out=$(mktemp -d "$final.preparing.XXXXXXXX")
 name="Golosok-$version"
 archive="$out/$name.dmg"
 if [[ -n "$image" ]]; then
     cp "$image" "$archive"
     cmp "$image" "$archive"
 else
-    mkdir "$work/volume"
-    ditto "$app" "$work/volume/Golosok.app"
-    ln -s /Applications "$work/volume/Applications"
-    hdiutil create -volname "Golosok" -srcfolder "$work/volume" -format UDZO -fs HFS+ "$archive"
+    "$root/scripts/release/create-image" "$app" "$archive"
 fi
 hdiutil verify "$archive"
 if [[ -n "$notes" ]]; then cp "$notes" "$out/$name.txt"; fi
 url="https://github.com/Berliner187/Golosok/releases/download/v$version/"
 "$bin/generate_appcast" --account "$account" --download-url-prefix "$url" --embed-release-notes "$out"
 swift "$root/scripts/release/verify.swift" "$out"
+python3 - "$out" "$final" <<'PYTHON'
+from pathlib import Path
+import sys
+src, dst = map(Path, sys.argv[1:])
+if dst.exists():
+    sys.exit(f"Release already exists: {dst}")
+src.rename(dst)
+PYTHON
