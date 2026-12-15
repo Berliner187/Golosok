@@ -1,0 +1,52 @@
+name: macOS DMG
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch bundled models and tools from upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o upstream.dmg https://github.com/Berliner187/Golosok/releases/download/v1.15.0-beta.1/Golosok-1.15.0-beta.1.dmg
+          echo "3ae63ac32b3516493344c7d421d3f20504aa3fec7913d5a7d3f96ac42499c50c  upstream.dmg" | shasum -a 256 -c -
+          hdiutil attach upstream.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/upstream"
+          mkdir -p "$RUNNER_TEMP/resources"
+          for item in gigaam.gguf silero_vad.mlmodelc ecapa_tdnn.mlmodelc ffmpeg transcribe-cli whisper-cli; do
+            ditto "$RUNNER_TEMP/upstream/Golosok.app/Contents/Resources/$item" "$RUNNER_TEMP/resources/$item"
+          done
+          hdiutil detach "$RUNNER_TEMP/upstream"
+      - name: Build Apple Silicon app
+        run: |
+          set -euo pipefail
+          xcodebuild -project Golosok.xcodeproj -scheme Golosok -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- build
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Golosok.app"
+          for item in gigaam.gguf silero_vad.mlmodelc ecapa_tdnn.mlmodelc ffmpeg transcribe-cli whisper-cli; do
+            ditto "$RUNNER_TEMP/resources/$item" "$app/Contents/Resources/$item"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          lipo -verify_arch arm64 "$app/Contents/MacOS/Golosok"
+      - name: Package DMG
+        run: |
+          mkdir -p "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/DerivedData/Build/Products/Release/Golosok.app" "$RUNNER_TEMP/dmg/Golosok.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname Golosok -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO Golosok-arm64.dmg
+          hdiutil verify Golosok-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Golosok-arm64-dmg
+          path: Golosok-arm64.dmg
+          if-no-files-found: error
+          retention-days: 30
