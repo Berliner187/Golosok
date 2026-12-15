@@ -49,7 +49,7 @@ for tool in ffmpeg transcribe-cli whisper-cli; do
 done
 
 # Refuse to replace a published build with a different binary.
-previous="$root/../golos/core/appcast.xml"
+previous="${GOLOSOK_PREVIOUS_FEED:-$root/../golos/core/appcast.xml}"
 if [[ -f "$previous" ]]; then
     "$bin/sign_update" --account "$account" --verify "$previous"
     python3 - "$previous" "$build" <<'PY'

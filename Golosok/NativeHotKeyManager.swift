@@ -18,8 +18,12 @@ final class NativeHotKeyManager {
     static let shared = NativeHotKeyManager()
     private let hotKeyID = EventHotKeyID(signature: OSType(0x474C534B), id: 1)
     private var hotKeyRef: EventHotKeyRef?
+    private var aiHotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private(set) var isPressed = false
+    private(set) var isAIPressed = false
+    var onAIHotKeyPressed: (@MainActor () -> Void)?
+    var onAIHotKeyReleased: (@MainActor () -> Void)?
 
     var onHotKeyPressed: (@MainActor () -> Void)?
     var onHotKeyReleased: (@MainActor () -> Void)?
@@ -41,8 +45,22 @@ final class NativeHotKeyManager {
             // Обрабатываем события в порядке доставки Carbon, включая быстрые пары нажатий.
             return MainActor.assumeIsolated { [eventID] in
                 let manager = NativeHotKeyManager.shared
-                guard manager.hotKeyRef != nil, eventID.signature == manager.hotKeyID.signature,
-                      eventID.id == manager.hotKeyID.id else { return OSStatus(eventNotHandledErr) }
+                guard eventID.signature == manager.hotKeyID.signature else { return OSStatus(eventNotHandledErr) }
+                if eventID.id == 2, manager.aiHotKeyRef != nil {
+                    switch eventKind {
+                    case UInt32(kEventHotKeyPressed):
+                        guard !manager.isAIPressed else { return noErr }
+                        manager.isAIPressed = true
+                        manager.onAIHotKeyPressed?()
+                    case UInt32(kEventHotKeyReleased):
+                        guard manager.isAIPressed else { return noErr }
+                        manager.isAIPressed = false
+                        manager.onAIHotKeyReleased?()
+                    default: return OSStatus(eventNotHandledErr)
+                    }
+                    return noErr
+                }
+                guard manager.hotKeyRef != nil, eventID.id == manager.hotKeyID.id else { return OSStatus(eventNotHandledErr) }
                 switch eventKind {
                 case UInt32(kEventHotKeyPressed):
                     guard !manager.isPressed else { return noErr }
@@ -80,6 +98,17 @@ final class NativeHotKeyManager {
 
     func register() {
         unregister()
+        if keyCode == 49 && modifierFlags == UInt32(optionKey | shiftKey) {
+            // Новое действие использует эту комбинацию. Обычная диктовка — ⌥Space.
+            modifierFlags = UInt32(optionKey)
+            AppLogger.shared.info("HotKey", "Обычная диктовка перенесена на ⌥Space", details: "⌥⇧Space используется для ИИ")
+        }
+        let aiStatus = RegisterEventHotKey(49, UInt32(optionKey | shiftKey),
+                                          EventHotKeyID(signature: hotKeyID.signature, id: 2),
+                                          GetApplicationEventTarget(), 0, &aiHotKeyRef)
+        if aiStatus != noErr {
+            AppLogger.shared.error("HotKey", "Не удалось зарегистрировать ⌥⇧Space", details: "status \(aiStatus)")
+        }
         let status = RegisterEventHotKey(keyCode, modifierFlags, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
         if status != noErr {
             AppLogger.shared.error("HotKey", "Не удалось зарегистрировать горячую клавишу", details: "status \(status), комбинация \(displayName())")
@@ -91,6 +120,7 @@ final class NativeHotKeyManager {
     }
 
     func setHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        guard keyCode != 49 || modifiers != UInt32(optionKey | shiftKey) else { return false }
         let probeID = EventHotKeyID(signature: hotKeyID.signature, id: 0)
         var testRef: EventHotKeyRef?
         let status = RegisterEventHotKey(keyCode, modifiers, probeID, GetApplicationEventTarget(), 0, &testRef)
@@ -103,6 +133,14 @@ final class NativeHotKeyManager {
     }
 
     func unregister() {
+        if let ref = aiHotKeyRef {
+            UnregisterEventHotKey(ref)
+            aiHotKeyRef = nil
+        }
+        if isAIPressed {
+            isAIPressed = false
+            onAIHotKeyReleased?()
+        }
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil

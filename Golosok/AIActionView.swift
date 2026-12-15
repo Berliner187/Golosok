@@ -435,6 +435,13 @@ struct AIResultSheet: View {
         phase = .loading
         errorText = nil
 
+        if AIProviderStore.shared.currentPreset?.isProxy == true, !AccountStore.shared.hasToken {
+            phase = .error
+            errorText = AIError.paywall(.noAccount).localizedDescription
+            paywallShown += 1
+            paywall = .noAccount
+            return
+        }
         guard AIProviderStore.shared.isConfigured else {
             phase = .error
             errorText = String(localized: "ИИ-провайдер не настроен. Добавьте ключ в Настройках → ИИ-провайдер.")

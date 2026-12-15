@@ -91,10 +91,19 @@ final class PromptStore: ObservableObject {
         guard let url = fileURL, let data = try? Data(contentsOf: url),
               let decoded = try? JSONDecoder().decode([AIPromptTemplate].self, from: data) else {
             templates = AIPromptDefaults.defaults
+            UserDefaults.standard.set(true, forKey: "promptstore.dictationPrompt.v1")
             persist()
             return
         }
         templates = decoded
+        if !UserDefaults.standard.bool(forKey: "promptstore.dictationPrompt.v1") {
+            if !templates.contains(where: { $0.id == "dictationPrompt" }),
+               let prompt = AIPromptDefaults.template(id: "dictationPrompt") {
+                templates.append(prompt)
+                persist()
+            }
+            UserDefaults.standard.set(true, forKey: "promptstore.dictationPrompt.v1")
+        }
 
         // Миграция: гарантировать наличие защищённого встроенного промпта,
         // если файл хранилища повредился/был обрезан (защита от вырождения).

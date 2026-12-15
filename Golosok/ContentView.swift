@@ -854,6 +854,23 @@ struct ContentView: View {
                                 AnyView(
                                     HStack(spacing: 8) {
                                         CopyFeedbackButton(textToCopy: selected.text)
+                                        if let source = selected.sourceText {
+                                            Menu {
+                                                Button("Скопировать исходную диктовку") {
+                                                    NSPasteboard.general.clearContents()
+                                                    NSPasteboard.general.setString(source, forType: .string)
+                                                }
+                                                if let id = selected.aiPromptID,
+                                                   let template = promptStore.templates.first(where: { $0.id == id }) {
+                                                    Button("Повторить обработку ИИ") {
+                                                        aiRequest = AIActionRequest(template: template, noteID: selected.id, noteText: source)
+                                                    }
+                                                }
+                                            } label: {
+                                                Image(systemName: "waveform")
+                                            }
+                                            .help("Исходная диктовка и повтор ИИ")
+                                        }
                                         if isEditing {
                                             EditToggleButton(isEditing: true) { commitEditing(for: selected) }
                                         } else {

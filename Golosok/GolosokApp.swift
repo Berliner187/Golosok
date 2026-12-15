@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let updates = UpdateCoordinator { AppActivity.shared.isBusy }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard NSClassFromString("XCTestCase") == nil,
+              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         // Один экземпляр на пользователя: два процесса дублируют горячую клавишу
         // и каждый рисует свой островок, из-за чего панель «пропадает».
         let pid = ProcessInfo.processInfo.processIdentifier
@@ -35,17 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hotKey = NativeHotKeyManager.shared
         hotKey.onHotKeyPressed = {
-            if hotKey.mode == .pushToTalk {
-                AudioCapture.shared.startRecording(pushToTalk: true)
-            } else {
-                AudioCapture.shared.toggleRecording()
-            }
+            AudioCapture.shared.handleDictationHotKey(ai: false, released: false)
         }
         hotKey.onHotKeyReleased = {
-            if hotKey.mode == .pushToTalk {
-                AudioCapture.shared.stopRecording()
-            }
+            AudioCapture.shared.handleDictationHotKey(ai: false, released: true)
         }
+        hotKey.onAIHotKeyPressed = { AudioCapture.shared.handleDictationHotKey(ai: true, released: false) }
+        hotKey.onAIHotKeyReleased = { AudioCapture.shared.handleDictationHotKey(ai: true, released: true) }
         hotKey.register()
 
         // Если прошлый сеанс закрылся посреди записи с заглушённым звуком — вернуть его

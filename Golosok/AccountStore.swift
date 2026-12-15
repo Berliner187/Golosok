@@ -116,6 +116,12 @@ final class AccountStore: ObservableObject {
         return false
     }
 
+    /// Фоновая проверка аккаунта не должна блокировать уже сохранённый токен.
+    /// Авторизацию и остаток запросов подтверждает сервер при самом запросе ИИ.
+    var hasToken: Bool {
+        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var subscription: String {
         if case .connected(let sub, _) = status { return sub }
         return "base"

@@ -69,6 +69,8 @@ struct TranscriptionItem: Identifiable, Codable, Hashable {
     let duration: String
     var speedup: Double?
     var isUnread: Bool? = false
+    var sourceText: String? = nil
+    var aiPromptID: String? = nil
     
     var formattedSpeedup: String {
         if let s = speedup, s > 0 { return String(format: "x%.0f", s) }
@@ -121,6 +123,7 @@ class AudioCapture: NSObject, ObservableObject {
     private var capturedFrames: Int64 = 0
     private var captureErrors = 0
     @MainActor private var currentDeviceUID: String?
+    @MainActor private var dictationAIRequest: DictationAIRequest?
     private let meterLock = NSLock()
     /// Живая расшифровка (экспериментально): создаётся на время записи, если включена и доступна.
     private let liveLock = NSLock()
@@ -230,6 +233,40 @@ class AudioCapture: NSObject, ObservableObject {
     }
     
     @MainActor
+    func handleDictationHotKey(ai: Bool, released: Bool) {
+        let manager = NativeHotKeyManager.shared
+        if recordingState.phase != .idle {
+            guard ai == (dictationAIRequest != nil) else { return }
+            if released {
+                if manager.mode == .pushToTalk { stopRecording() }
+            } else if manager.mode == .toggle {
+                if recordingState.phase == .starting { cancelRecording() }
+                else if recordingState.phase == .recording { stopRecording() }
+            }
+            return
+        }
+        guard !released else { return }
+        var request: DictationAIRequest?
+        if ai {
+            let store = AIProviderStore.shared
+            store.refreshAppleLocalStatus()
+            guard store.isConfigured else {
+                OverlayPanelPresenter.showWarning(message: String(localized: "Настройте ИИ и подключите аккаунт в настройках"))
+                SoundEffect.playWarning()
+                return
+            }
+            let id = UserDefaults.standard.string(forKey: "ai.dictationPromptID") ?? "dictationPrompt"
+            guard let template = PromptStore.shared.templates.first(where: { $0.id == id }),
+                  !template.system.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                OverlayPanelPresenter.showWarning(message: String(localized: "Выберите промпт для ⌥⇧Space в настройках"))
+                return
+            }
+            request = DictationAIRequest(template: template, config: store.config)
+        }
+        startRecording(pushToTalk: manager.mode == .pushToTalk, aiRequest: request)
+    }
+
+    @MainActor
     func toggleRecording() {
         switch recordingState.phase {
         case .idle: startRecording()
@@ -261,8 +298,9 @@ class AudioCapture: NSObject, ObservableObject {
     }
 
     @MainActor
-    func startRecording(pushToTalk: Bool = false) {
+    func startRecording(pushToTalk: Bool = false, aiRequest: DictationAIRequest? = nil) {
         guard !AppActivity.shared.terminating, !SplashGate.shared.isActive, recordingState.phase == .idle else { return }
+        dictationAIRequest = aiRequest
         recordingState.phase = .starting
 
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -297,7 +335,7 @@ class AudioCapture: NSObject, ObservableObject {
             }
 
             let hotKey = NativeHotKeyManager.shared
-            guard !pushToTalk || (hotKey.mode == .pushToTalk && hotKey.isPressed) else { return }
+            guard !pushToTalk || (hotKey.mode == .pushToTalk && (aiRequest == nil ? hotKey.isPressed : hotKey.isAIPressed)) else { return }
             guard let device = MicrophoneStore.shared.resolveDevice() else {
                 AppLogger.shared.warn("Recording", "Нет доступного микрофона для записи")
                 return
@@ -311,7 +349,7 @@ class AudioCapture: NSObject, ObservableObject {
                 return
             }
             guard recordingState.phase == .starting,
-                  !pushToTalk || (hotKey.mode == .pushToTalk && hotKey.isPressed) else {
+                  !pushToTalk || (hotKey.mode == .pushToTalk && (aiRequest == nil ? hotKey.isPressed : hotKey.isAIPressed)) else {
                 await teardownCaptureSession()
                 return
             }
@@ -322,7 +360,7 @@ class AudioCapture: NSObject, ObservableObject {
             SystemAudioMuter.shared.duck()
             recordingState.phase = .recording
             AppLogger.shared.info("Recording", "Запись началась", details: "микрофон: \(device.localizedName), режим: \(pushToTalk ? "рация" : "переключатель")")
-            OverlayPanelPresenter.showRecording()
+            OverlayPanelPresenter.showRecording(ai: aiRequest != nil)
             let meteringTimer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateMetering() }
             }
@@ -445,8 +483,9 @@ class AudioCapture: NSObject, ObservableObject {
             SoundEffect.playStop()
             AppLogger.shared.info("Recording", "Запись остановлена", details: String(format: "длительность %.1f с, цель вставки: %@", durationSec, pasteTarget?.localizedName ?? "?"))
             recordingState.phase = .processing
+            let aiRequest = dictationAIRequest
             Task.detached(priority: .utility) {
-                await self.processLongFileInChunks(fileURL: self.tempAudioURL, isFileImport: false, audioDurationSec: durationSec)
+                await self.processLongFileInChunks(fileURL: self.tempAudioURL, isFileImport: false, audioDurationSec: durationSec, aiRequest: aiRequest)
             }
         }
     }
@@ -602,6 +641,7 @@ class AudioCapture: NSObject, ObservableObject {
     }
     
     private func processLongFileInChunks(fileURL: URL, isFileImport: Bool, audioDurationSec: Double,
+                                         aiRequest: DictationAIRequest? = nil,
                                          fileContext: OverlayFileContext? = nil,
                                          completion: ((String?) -> Void)? = nil) async {
         let processStartTime = Date()
@@ -754,6 +794,28 @@ class AudioCapture: NSObject, ObservableObject {
         
         let rawText = accumulatedText.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         let prettyFormattedText = TextFormatter.formatIntoParagraphs(rawText)
+        var outputText = prettyFormattedText
+        var aiFailure: String?
+        if let aiRequest, !prettyFormattedText.isEmpty {
+            await MainActor.run {
+                OverlayPanelPresenter.showAIProcessing()
+                AppLogger.shared.info("AI", "Обработка диктовки", details: "промпт: \(aiRequest.template.id)")
+            }
+            let result: Result<String, AIError> = await withCheckedContinuation { continuation in
+                AIService.shared.chat(messages: aiRequest.template.messages(for: prettyFormattedText), using: aiRequest.config) {
+                    continuation.resume(returning: $0)
+                }
+            }
+            switch result {
+            case .success(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty { aiFailure = AIError.emptyResponse.localizedDescription }
+                else { outputText = trimmed }
+            case .failure(let error): aiFailure = error.localizedDescription
+            }
+        }
+        let finalText = outputText
+        let aiWarning = aiFailure
         let processingTimeSecs = Date().timeIntervalSince(processStartTime)
         let calculatedSpeedup = max(1.0, realAudioSecs / max(0.1, processingTimeSecs))
         let noSpeechReason: String? = prettyFormattedText.isEmpty ? String(localized: "Речь не распознана") : nil
@@ -768,10 +830,11 @@ class AudioCapture: NSObject, ObservableObject {
                 formatter.dateFormat = "dd.MM.yyyy, HH:mm"
                 let dateStr = formatter.string(from: Date())
 
-                let newItem = TranscriptionItem(id: UUID(), date: dateStr, text: prettyFormattedText, duration: durationFormatted, speedup: calculatedSpeedup, isUnread: true)
+                let newItem = TranscriptionItem(id: UUID(), date: dateStr, text: finalText, duration: durationFormatted, speedup: calculatedSpeedup, isUnread: true,
+                                                sourceText: aiRequest == nil ? nil : prettyFormattedText, aiPromptID: aiRequest?.template.id)
 
                 self.saveAudioForNote(id: newItem.id, sourceURL: sourceURL)
-                if !accumulatedWords.isEmpty {
+                if !accumulatedWords.isEmpty && (aiRequest == nil || aiWarning != nil) {
                     self.saveTimingsForNote(id: newItem.id, words: accumulatedWords, duration: realAudioSecs)
                 }
                 if isFileImport { try? FileManager.default.removeItem(at: sourceURL) }
@@ -779,22 +842,29 @@ class AudioCapture: NSObject, ObservableObject {
 
                 NotificationCenter.default.post(name: NSNotification.Name("AutoSelectNote"), object: newItem.id)
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(prettyFormattedText, forType: .string)
+                NSPasteboard.general.setString(finalText, forType: .string)
 
                 // Импорт: итог и звук показывает очередь после последнего файла (presentQueueResult).
                 if !isFileImport {
                     self.liveLock.lock()
                     let hadLivePreview = self.liveProducedWords
                     self.liveLock.unlock()
-                    OverlayPanelPresenter.showSuccess(characters: prettyFormattedText.count)
+                    if let aiWarning {
+                        AppLogger.shared.warn("AI", "Обработка диктовки не удалась", details: aiWarning)
+                        OverlayPanelPresenter.showWarning(message: aiWarning, detail: String(localized: "Исходный текст сохранён и скопирован"))
+                    } else {
+                        OverlayPanelPresenter.showSuccess(characters: finalText.count)
+                    }
                     if self.autoPasteEnabled {
                         self.pasteToActiveApp()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { SoundEffect.playSuccess() }
-                    } else {
+                        if aiWarning == nil {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { SoundEffect.playSuccess() }
+                        }
+                    } else if aiWarning == nil {
                         SoundEffect.playSuccess()
                     }
                     OverlayPanelPresenter.scheduleHide(
-                        after: hadLivePreview ? OverlayTiming.dictationLiveSuccessHold : OverlayTiming.dictationSuccessHold)
+                        after: aiWarning != nil ? 6 : (hadLivePreview ? OverlayTiming.dictationLiveSuccessHold : OverlayTiming.dictationSuccessHold))
                 }
             }
 
@@ -814,13 +884,13 @@ class AudioCapture: NSObject, ObservableObject {
         let item = history[idx]
         let current = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let newText = current.isEmpty ? text : current + "\n\n----------------\n\n" + text
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: newText, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread)
+        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: newText, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
     }
 
     func replaceNoteText(id: UUID, text: String) {
         guard let idx = history.firstIndex(where: { $0.id == id }) else { return }
         let item = history[idx]
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: text, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread)
+        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: text, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
     }
 
     func replaceRangeInNote(id: UUID, range: NSRange, newText: String) {
@@ -829,7 +899,7 @@ class AudioCapture: NSObject, ObservableObject {
         let nsText = item.text as NSString
         guard range.location != NSNotFound, range.location + range.length <= nsText.length else { return }
         let result = nsText.replacingCharacters(in: range, with: newText)
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: result, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread)
+        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: result, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
     }
 
     @discardableResult
@@ -1626,7 +1696,7 @@ class AudioCapture: NSObject, ObservableObject {
             if !item.text.contains("\n\n") && item.text.count > 120 {
                 needsSave = true
                 let pretty = TextFormatter.formatIntoParagraphs(item.text)
-                return TranscriptionItem(id: item.id, date: item.date, text: pretty, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread)
+                return TranscriptionItem(id: item.id, date: item.date, text: pretty, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
             }
             return item
         }
@@ -1662,10 +1732,17 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
         }
 
         guard let file = audioOutputFile else { return }
-        if audioConverter == nil {
+        // У USB-гарнитур и системных aggregate-устройств формат может измениться
+        // уже после первого буфера. Конвертер привязан к формату при создании.
+        if audioConverter == nil || audioConverter?.inputFormat != bufferFormat {
+            AppLogger.shared.info("Recording", "Формат входного аудио", details: "предыдущий: \(String(describing: audioConverter?.inputFormat)), новый: \(bufferFormat)")
             audioConverter = AVAudioConverter(from: bufferFormat, to: file.processingFormat)
         }
-        guard let converter = audioConverter else { return }
+        guard let converter = audioConverter else {
+            captureErrors += 1
+            if captureErrors <= 3 { AppLogger.shared.error("Recording", "Не удалось создать конвертер аудио", details: "вход: \(bufferFormat)") }
+            return
+        }
 
         let ratio = file.processingFormat.sampleRate / bufferFormat.sampleRate
         let outputCapacity = AVAudioFrameCount((Double(frameCount) * ratio) + 1)
@@ -1679,11 +1756,15 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
             outStatus.pointee = .haveData
             return inputBuffer
         }
-        guard status != .error, conversionError == nil, outputBuffer.frameLength > 0 else {
+        guard status != .error, conversionError == nil else {
             captureErrors += 1
-            if captureErrors <= 3 { AppLogger.shared.error("Recording", "Ошибка конвертации аудио", details: "\(String(describing: conversionError)), вход: \(bufferFormat)") }
+            if captureErrors <= 3 { AppLogger.shared.error("Recording", "Ошибка конвертации аудио", details: "\(String(describing: conversionError)), вход: \(bufferFormat), конвертер: \(converter.inputFormat)") }
+            // После ошибки следующий буфер должен получить новый конвертер.
+            audioConverter = nil
             return
         }
+        // Ресемплер может буферизовать вход и временно не выдавать семплы.
+        guard outputBuffer.frameLength > 0 else { return }
 
         if let channelData = outputBuffer.floatChannelData {
             let frames = Int(outputBuffer.frameLength)

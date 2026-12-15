@@ -138,6 +138,9 @@ enum AIError: LocalizedError {
         case .network(let message):
             return String(localized: "Сетевая ошибка") + ": \(message)"
         case .http(let code, let message):
+            if code == 502 && message == "Failed to reach AI provider" {
+                return String(localized: "Сервер Голосок+ не смог связаться с ИИ-провайдером. Попробуйте позже.")
+            }
             return String(localized: "Ошибка сервера") + " \(code): \(message)"
         case .emptyResponse:
             return String(localized: "Модель вернула пустой ответ")
@@ -224,7 +227,7 @@ final class AIProviderStore: ObservableObject {
 
     var isConfigured: Bool {
         if currentPreset?.isProxy == true {
-            return true
+            return AccountStore.shared.hasToken
         }
         if providerID == AppleLocalAI.presetID {
             return appleLocalStatus == .ready

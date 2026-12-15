@@ -55,6 +55,8 @@ private extension View {
 }
 
 struct SettingsView: View {
+    @AppStorage("ai.dictationPromptID") private var dictationPromptID = "dictationPrompt"
+    @ObservedObject private var dictationPrompts = PromptStore.shared
     @Binding var scrollRequest: SettingsScrollRequest?
     @Binding var activeSection: SettingsSection
     @State private var visibleSection: SettingsSection = .general
@@ -368,6 +370,28 @@ struct SettingsView: View {
             Divider().background(Color.uiHairline)
 
             // 5. Заглушать звук системы во время записи
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Диктовка с обработкой ИИ")
+                    Spacer()
+                    UIBadge(text: "⌥⇧Space")
+                }
+                Text("Перед вставкой выбранный ИИ преобразует диктовку по этому промпту. Для Голосок+ используется модель, выбранная в аккаунте. Режим записи такой же, как у обычной диктовки.")
+                    .font(UIStyleFont.body(size: 11, weight: .regular))
+                    .foregroundColor(.uiMidGray)
+                Picker("Промпт", selection: $dictationPromptID) {
+                    if !dictationPrompts.templates.contains(where: { $0.id == dictationPromptID }) {
+                        Text("Выберите промпт").tag(dictationPromptID)
+                    }
+                    ForEach(dictationPrompts.templates) { template in
+                        Text(template.title).tag(template.id)
+                    }
+                }
+                .accessibilityLabel("Промпт для диктовки с ИИ")
+            }
+
+            Divider().background(Color.uiHairline)
+
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Заглушать звук на время записи")

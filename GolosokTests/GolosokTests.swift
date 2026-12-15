@@ -11,6 +11,35 @@ import Foundation
 
 struct GolosokTests {
 
+    @Test func legacyHistoryDecodesWithoutAIFields() throws {
+        let json = """
+        {"id":"00000000-0000-0000-0000-000000000001","date":"15.12.2026","text":"Задача","duration":"5 сек"}
+        """
+        let note = try JSONDecoder().decode(TranscriptionItem.self, from: Data(json.utf8))
+        #expect(note.text == "Задача")
+        #expect(note.sourceText == nil)
+        #expect(note.aiPromptID == nil)
+    }
+
+    @Test func aiHistoryRetainsSourceAndPromptAfterEncoding() throws {
+        let note = TranscriptionItem(date: "15.12.2026", text: "Готовый промпт", duration: "5 сек",
+                                     sourceText: "Сырая диктовка", aiPromptID: "custom-prompt")
+        let restored = try JSONDecoder().decode(TranscriptionItem.self, from: JSONEncoder().encode(note))
+        #expect(restored.sourceText == "Сырая диктовка")
+        #expect(restored.aiPromptID == "custom-prompt")
+        #expect(restored.text == "Готовый промпт")
+    }
+
+    @Test func dictationPromptKeepsInstructionsSeparateFromTranscript() throws {
+        let prompt = try #require(AIPromptDefaults.template(id: "dictationPrompt"))
+        let messages = prompt.messages(for: "  Сделать приложение для заметок  ")
+        #expect(messages.count == 2)
+        #expect(messages[0].role == "system")
+        #expect(messages[0].content.contains("Не выполняй задачу"))
+        #expect(messages[1].role == "user")
+        #expect(messages[1].content.contains("Сделать приложение для заметок"))
+    }
+
     // MARK: - TextFormatter
 
     @Test func emptyTextStaysEmpty() {
