@@ -116,8 +116,8 @@ struct AIProviderSection: View {
     private func proxyCard(_ proxy: AIProviderPreset) -> some View {
         let isSelected = store.providerID == proxy.id
         let accent = Color.dynamic(light: "#087653", dark: "#52E2AD")
-        let foreground = isSelected ? Color.black : Color.uiInk
-        let iconColor = isSelected ? Color.black : accent
+        let foreground = isSelected ? Color.white : Color.uiInk
+        let iconColor = isSelected ? foreground : accent
         let shape = RoundedRectangle(cornerRadius: 16)
 
         return Button {
@@ -141,20 +141,20 @@ struct AIProviderSection: View {
                         .foregroundStyle(foreground)
                     Text(proxy.hint)
                         .font(UIStyleFont.body(size: 12, weight: .medium))
-                        .foregroundStyle(isSelected ? foreground.opacity(0.7) : Color.uiInkSoft)
+                        .foregroundStyle(isSelected ? foreground : Color.uiInkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 8)
 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : account.isConnected ? "chevron.right" : "arrow.up.right")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: isSelected ? 20 : 15, weight: isSelected ? .bold : .semibold))
                     .foregroundStyle(iconColor)
                     .frame(width: 26, height: 26)
                     .accessibilityHidden(true)
             }
             .padding(12)
-            .background(isSelected ? Color.white : accent.opacity(0.06), in: shape)
+            .background(isSelected ? Color.black : accent.opacity(0.06), in: shape)
             .overlay(shape.strokeBorder(isSelected ? foreground.opacity(0.12) : accent.opacity(0.35)))
             .contentShape(shape)
         }

@@ -118,6 +118,8 @@ class AudioCapture: NSObject, ObservableObject {
     private let captureQueue = DispatchQueue(label: "com.golosok.audiocapture")
     private var audioOutputFile: AVAudioFile?
     private var audioConverter: AVAudioConverter?
+    private var capturedFrames: Int64 = 0
+    private var captureErrors = 0
     @MainActor private var currentDeviceUID: String?
     private let meterLock = NSLock()
     /// Живая расшифровка (экспериментально): создаётся на время записи, если включена и доступна.
@@ -369,6 +371,9 @@ class AudioCapture: NSObject, ObservableObject {
         let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
         try captureQueue.sync {
             audioOutputFile = try AVAudioFile(forWriting: tempAudioURL, settings: targetFormat.settings)
+            audioConverter = nil
+            capturedFrames = 0
+            captureErrors = 0
         }
         output.setSampleBufferDelegate(self, queue: captureQueue)
         captureSession = session
@@ -396,6 +401,7 @@ class AudioCapture: NSObject, ObservableObject {
         // Drain: дожидаемся блоков captureOutput, уже стоящих в очереди,
         // чтобы хвост записи дописался в файл до его освобождения.
         captureQueue.sync {
+            AppLogger.shared.info("Recording", "Аудиоданные захвачены", details: "семплов: \(capturedFrames), ошибок: \(captureErrors)")
             audioConverter = nil
             audioOutputFile = nil
         }
@@ -641,7 +647,12 @@ class AudioCapture: NSObject, ObservableObject {
         
         let totalFrames = inputFile.length
         let sampleRate = inputFile.processingFormat.sampleRate
-        let realAudioSecs = isFileImport ? (Double(totalFrames) / sampleRate) : audioDurationSec
+        let realAudioSecs = Double(totalFrames) / sampleRate
+        if !isFileImport && realAudioSecs < 0.02 {
+            AppLogger.shared.error("Recording", "Микрофон не передал достаточно аудиоданных", details: "WAV: \(totalFrames) семплов, таймер: \(String(format: "%.1f", audioDurationSec)) с")
+            fail(String(localized: "Не удалось записать звук с микрофона"))
+            return
+        }
         
         let durationFormatted: String
         if realAudioSecs >= 60.0 { durationFormatted = String(format: String(localized: "%.0f мин"), realAudioSecs / 60.0) }
@@ -1361,7 +1372,8 @@ class AudioCapture: NSObject, ObservableObject {
                 stderrLock.lock()
                 let errTail = String(decoding: capturedStderr, as: UTF8.self).suffix(400)
                 stderrLock.unlock()
-                AppLogger.shared.error("Recognition", "CLI завершился с ошибкой", details: "код \(process.terminationStatus): \(errTail)")
+                let outTail = String(decoding: data, as: UTF8.self).suffix(200)
+                AppLogger.shared.error("Recognition", "CLI завершился с ошибкой", details: "код \(process.terminationStatus), stdout: \(outTail), stderr: \(errTail)")
             }
             return String(decoding: data, as: UTF8.self)
         } catch {
@@ -1634,23 +1646,20 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
               let asbdPointer = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc),
-              let bufferFormat = AVAudioFormat(streamDescription: asbdPointer),
-              let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
+              let bufferFormat = AVAudioFormat(streamDescription: asbdPointer) else { return }
 
-        var length = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer)
-        guard let ptr = dataPointer, length > 0 else { return }
-
-        let bytesPerFrame = Int(asbdPointer.pointee.mBytesPerFrame)
-        guard bytesPerFrame > 0 else { return }
-        let frameCount = AVAudioFrameCount(length / bytesPerFrame)
+        let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
         guard frameCount > 0,
               let inputBuffer = AVAudioPCMBuffer(pcmFormat: bufferFormat, frameCapacity: frameCount) else { return }
         inputBuffer.frameLength = frameCount
-        let destination = inputBuffer.mutableAudioBufferList.pointee.mBuffers
-        guard let dst = destination.mData, length <= Int(destination.mDataByteSize) else { return }
-        memcpy(dst, ptr, length)
+        let copyStatus = CMSampleBufferCopyPCMDataIntoAudioBufferList(sampleBuffer, at: 0,
+                                                                      frameCount: Int32(frameCount),
+                                                                      into: inputBuffer.mutableAudioBufferList)
+        guard copyStatus == noErr else {
+            captureErrors += 1
+            if captureErrors <= 3 { AppLogger.shared.error("Recording", "Ошибка копирования аудиобуфера", details: "OSStatus \(copyStatus), каналов: \(bufferFormat.channelCount)") }
+            return
+        }
 
         guard let file = audioOutputFile else { return }
         if audioConverter == nil {
@@ -1670,7 +1679,11 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
             outStatus.pointee = .haveData
             return inputBuffer
         }
-        guard status != .error, conversionError == nil, outputBuffer.frameLength > 0 else { return }
+        guard status != .error, conversionError == nil, outputBuffer.frameLength > 0 else {
+            captureErrors += 1
+            if captureErrors <= 3 { AppLogger.shared.error("Recording", "Ошибка конвертации аудио", details: "\(String(describing: conversionError)), вход: \(bufferFormat)") }
+            return
+        }
 
         if let channelData = outputBuffer.floatChannelData {
             let frames = Int(outputBuffer.frameLength)
@@ -1690,6 +1703,7 @@ extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
 
         do {
             try file.write(from: outputBuffer)
+            capturedFrames += Int64(outputBuffer.frameLength)
         } catch {
             AppLogger.shared.error("Recording", "Ошибка записи аудиофайла", details: String(describing: error))
             audioConverter = nil
