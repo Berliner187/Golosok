@@ -27,6 +27,10 @@ Instant text input via `⌥ + Space` and offline media file transcription.
 
 ---
 
+## Fork change
+
+General settings include **Hide Dock icon**. The app continues running in the background and remains accessible from the menu bar, with global hotkeys. After a successful build, download the Apple Silicon DMG from [Releases](https://github.com/voxelobj/Golosok/releases).
+
 ## Features & Architecture
 
 * **Full Autonomy (Zero Cloud).** Inference runs 100% locally. Audio stream never leaves your Mac. Total privacy.

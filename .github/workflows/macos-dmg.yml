@@ -50,3 +50,24 @@ jobs:
           path: Golosok-arm64.dmg
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Golosok-arm64-dmg
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="dock-${GITHUB_SHA:0:12}"
+          gh release create "$tag" Golosok-arm64.dmg --target "$GITHUB_SHA" \
+            --title "Golosok — скрытие иконки в Dock" \
+            --notes "В этом форке добавлен переключатель «Скрывать иконку в Dock» в общих настройках. При скрытой иконке приложение доступно через строку меню и глобальные горячие клавиши. Сборка для Apple Silicon (M1 и новее), macOS 14+. Приложение подписано ad hoc и не нотариально заверено Apple; при первом запуске macOS может показать предупреждение."
