@@ -38,7 +38,7 @@ jobs:
           done
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/Golosok"
+          lipo "$app/Contents/MacOS/Golosok" -verify_arch arm64
       - name: Package DMG
         run: |
           mkdir -p "$RUNNER_TEMP/dmg"
