@@ -11,6 +11,30 @@ import Foundation
 
 struct GolosokTests {
 
+    @MainActor @Test func promptDropSpringOvershootsAndSettles() {
+        #expect(PromptSphereGlyph.springProgress(0) == 0)
+        #expect(PromptSphereGlyph.springProgress(0.15) > 1)
+        #expect(abs(PromptSphereGlyph.springProgress(2) - 1) < 0.001)
+        #expect(PromptSphereGlyph.springProgress(-1) == 0)
+    }
+
+    @MainActor @Test func aiProcessingClearsLiveTimerLayoutAndPreservesAnimationStart() {
+        let state = OverlayPanelState()
+        state.showRecording(ai: true)
+        state.updateRecording(elapsedSeconds: 12, samples: [0.5])
+        state.showAIProcessing()
+        let start = state.aiProcessingStarted
+        #expect(start != nil)
+        #expect(state.phase == .aiProcessing)
+        #expect(!state.liveLayout)
+        #expect(!state.isLiveExpanded)
+        state.showAIProcessing()
+        #expect(state.aiProcessingStarted == start)
+        state.showRecording(ai: false)
+        #expect(state.aiProcessingStarted == nil)
+        #expect(!state.isAIDictation)
+    }
+
     @Test func legacyHistoryDecodesWithoutAIFields() throws {
         let json = """
         {"id":"00000000-0000-0000-0000-000000000001","date":"15.12.2026","text":"Задача","duration":"5 сек"}

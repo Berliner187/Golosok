@@ -80,6 +80,7 @@ final class OverlayPanelState {
     private(set) var phase: OverlayPhase = .idle
     private(set) var elapsedSeconds = 0
     private(set) var isAIDictation = false
+    private(set) var aiProcessingStarted: TimeInterval?
     private(set) var samples: [Float] = Array(repeating: 0.15, count: 18)
     /// Не nil — идёт работа с файлом (кольцо); nil — диктовка с микрофона (волна).
     private(set) var file: OverlayFileContext?
@@ -174,6 +175,7 @@ final class OverlayPanelState {
 
     func showRecording(ai: Bool = false) {
         isAIDictation = ai
+        aiProcessingStarted = nil
         file = nil
         detail = nil
         phase = .recording
@@ -203,8 +205,11 @@ final class OverlayPanelState {
     }
 
     func showAIProcessing() {
+        if phase != .aiProcessing { aiProcessingStarted = Date.timeIntervalSinceReferenceDate }
         file = nil
         detail = nil
+        endLive()
+        liveLayout = false
         phase = .aiProcessing
     }
 
@@ -874,7 +879,8 @@ struct FloatingWidgetView: View {
         if state.isLiveExpanded { return OverlayMetrics.liveCardWidth }
         switch state.phase {
         case .recording, .processing: return 132
-        case .warning, .aiProcessing: return 232
+        case .warning: return 232
+        case .aiProcessing: return 132
         case .success: return state.file == nil ? 84 : 132
         default: return 84
         }
@@ -942,67 +948,6 @@ struct FloatingWidgetView: View {
     }
 }
 
-/// Орбиты для преобразования диктовки в промпт. Тики ограничены этим компонентом.
-private struct PromptOrbitGlyph: View {
-    var level: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            Canvas { context, size in
-                let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let radius = min(size.width, size.height) * 0.34
-                let colors: [Color] = scheme == .dark
-                    ? [Color(red: 0.38, green: 0.87, blue: 1), Color(red: 0.68, green: 0.55, blue: 1), Color(red: 0.93, green: 0.66, blue: 0.86)]
-                    : [Color(red: 0.04, green: 0.48, blue: 0.64), Color(red: 0.42, green: 0.27, blue: 0.76), Color(red: 0.66, green: 0.25, blue: 0.46)]
-
-                for ring in 0..<3 {
-                    let offset = Double(ring) * .pi / 3
-                    let rotation = offset + 0.16 * sin(t * 0.5 + offset)
-                    let flatten = 0.43 + 0.12 * sin(t * 0.7 + offset)
-                    func point(_ angle: Double) -> CGPoint {
-                        let amplitude = reduceMotion ? 0.045 : 0.075 + 0.12 * level
-                        let wave = 1 + amplitude * sin(angle * 3 - t * 1.8 + offset)
-                        let x = cos(angle) * radius * wave
-                        let y = sin(angle) * radius * wave * flatten
-                        return CGPoint(x: center.x + x * cos(rotation) - y * sin(rotation),
-                                       y: center.y + x * sin(rotation) + y * cos(rotation))
-                    }
-                    var path = Path()
-                    for step in 0...96 {
-                        let p = point(Double(step) / 96 * 2 * .pi)
-                        if step == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                    }
-                    path.closeSubpath()
-                    if !reduceTransparency {
-                        context.drawLayer { glow in
-                            glow.addFilter(.blur(radius: 2.5))
-                            glow.stroke(path, with: .color(colors[ring].opacity(0.3)), lineWidth: 3)
-                        }
-                    }
-                    context.stroke(path, with: .color(colors[ring].opacity(reduceTransparency ? 1 : 0.7)), lineWidth: 1)
-                    for dot in 0..<2 {
-                        let angle = t * (ring == 1 ? -1.25 : 1.05) + offset + Double(dot) * .pi
-                        let p = point(angle)
-                        let diameter = 2.3 + 0.8 * (sin(angle) + 1) / 2
-                        context.fill(Path(ellipseIn: CGRect(x: p.x - diameter / 2, y: p.y - diameter / 2,
-                                                           width: diameter, height: diameter)), with: .color(colors[ring]))
-                    }
-                }
-                let pulse = reduceMotion ? 1 : 1 + 0.1 * sin(t * 2) + 0.2 * level
-                let core = CGRect(x: center.x - 2.4 * pulse, y: center.y - 2.4 * pulse,
-                                  width: 4.8 * pulse, height: 4.8 * pulse)
-                context.fill(Path(ellipseIn: core), with: .color(scheme == .dark ? .white : colors[1]))
-            }
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-}
-
 private enum OrbMode: Equatable { case listening, thinking, done, failed }
 
 private struct OrbCardContent: View {
@@ -1047,12 +992,14 @@ private struct OrbCardContent: View {
     var body: some View {
         HStack(spacing: 4) {
             glyph
-            trailing
+            if state.phase != .aiProcessing { trailing }
         }
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.leading, state.isLiveExpanded ? OverlayMetrics.liveLeadingPadding : 0)
         // Запись → расшифровка: сфера плавно растворяется, на её месте проявляется волна.
         .animation(.easeInOut(duration: 0.25), value: showsSphere)
         .animation(.easeOut(duration: 0.3), value: state.isLiveExpanded)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.62), value: state.phase == .aiProcessing)
     }
 
     /// Сфера — только пока идёт запись с микрофона (или всегда, если волна выключена).
@@ -1065,7 +1012,7 @@ private struct OrbCardContent: View {
     @ViewBuilder
     private var glyph: some View {
         if state.phase == .aiProcessing || (state.isAIDictation && (state.phase == .recording || state.phase == .transcribing)) {
-            PromptOrbitGlyph(level: level)
+            PromptSphereGlyph(level: level, processingStart: state.phase == .aiProcessing ? state.aiProcessingStarted : nil)
                 .frame(width: 64, height: OverlayMetrics.cardHeight)
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
         } else if state.file != nil {
@@ -1126,7 +1073,13 @@ private struct OrbCardContent: View {
                 .foregroundStyle(ink.opacity(0.85))
                 .frame(width: 145, alignment: .leading)
         case .recording:
-            Text(verbatim: Self.format(state.elapsedSeconds))
+            VStack(alignment: .leading, spacing: 1) {
+                if state.isAIDictation {
+                    Text("ИИ").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(ink.opacity(0.55))
+                }
+                Text(verbatim: Self.format(state.elapsedSeconds))
+            }
                 .font(.system(size: 15, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(ink.opacity(0.85))

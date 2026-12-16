@@ -1,0 +1,13 @@
+Golosok 1.15.0-beta.4 (build 7)
+
+Русский
+
+• Новая анимация диктовки с ИИ. Сфера из частиц реагирует на голос, затем пружинисто превращается в цельную каплю при обработке моделью.
+• Во время обработки капля перемещается в центр островка, пульсирует и меняет контур. Таймер исчезает до завершения запроса.
+• Чёрно-белое оформление соответствует интерфейсу Голоска. Учитывается настройка macOS «Уменьшение движения».
+
+English
+
+• New animation for AI dictation. A particle sphere responds to your voice, then springs into a smooth liquid sphere while the model processes your request.
+• During processing, the sphere moves to the center of the island, pulses, and gently changes shape. The recording timer disappears until processing finishes.
+• The monochrome design matches Golosok and respects macOS Reduce Motion.
