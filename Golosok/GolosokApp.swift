@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        NSApp.setActivationPolicy(UserDefaults.standard.bool(forKey: "hideDockIcon") ? .accessory : .regular)
         startUpdates()
         let mic = PermissionManager.shared.isMicGranted
         let ax = PermissionManager.shared.isAccessibilityGranted
@@ -70,7 +71,7 @@ struct GolosokApp: App {
     }
     
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             ContentView()
                 .frame(minWidth: 990, minHeight: 710)
                 .environment(appDelegate.updates)
@@ -172,6 +173,7 @@ struct GolosokApp: App {
 
 private struct MenuBarMenuContent: View {
     let updates: UpdateCoordinator
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var audioCapture = AudioCapture.shared
 
     var body: some View {
@@ -190,10 +192,8 @@ private struct MenuBarMenuContent: View {
         }
 
         Button("Развернуть Голосок") {
+            openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
-            if let window = NSApplication.shared.windows.first {
-                window.makeKeyAndOrderFront(nil)
-            }
         }
 
         Divider()

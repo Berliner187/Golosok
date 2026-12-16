@@ -57,6 +57,7 @@ private extension View {
 struct SettingsView: View {
     @AppStorage("ai.dictationPromptID") private var dictationPromptID = "dictationPrompt"
     @ObservedObject private var dictationPrompts = PromptStore.shared
+    @AppStorage("hideDockIcon") private var hideDockIcon = false
     @Binding var scrollRequest: SettingsScrollRequest?
     @Binding var activeSection: SettingsSection
     @State private var visibleSection: SettingsSection = .general
@@ -240,6 +241,22 @@ struct SettingsView: View {
                 Toggle("", isOn: $prefs.launchAtLoginEnabled)
                     .labelsHidden()
                     .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
+            }
+
+            Divider().background(Color.uiHairline)
+
+            HStack {
+                Text("Скрывать иконку в Dock")
+                    .font(UIStyleFont.body(size: 13, weight: .medium))
+                    .foregroundColor(.uiInk)
+                Spacer()
+                Toggle("Скрывать иконку в Dock", isOn: $hideDockIcon)
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle(tint: Color(hex: "#10B981")))
+                    .onChange(of: hideDockIcon) { _, hidden in
+                        NSApp.setActivationPolicy(hidden ? .accessory : .regular)
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
             }
 
             Divider().background(Color.uiHairline)

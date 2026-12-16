@@ -1,6 +1,12 @@
 {
   "sourceLanguage" : "ru",
   "strings" : {
+    "Скрывать иконку в Dock" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hide Dock icon" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Скрывать иконку в Dock" } }
+      }
+    },
     "" : {
       "localizations" : {
         "en" : {
