@@ -161,6 +161,12 @@ struct SyncedPlayerView: View {
     var searchMatchWordIndices: [Int] = []
     var currentMatchPosition: Int = -1
     var onSelectionChange: ((NSRange, CGRect?) -> Void)? = nil
+    var speakerNames: [Int: String] = [:]
+    var showSpeakers = false
+    var onRenameSpeaker: ((Int) -> Void)? = nil
+    var onEditSpeakerTurn: (([Int], String) -> Void)? = nil
+    var onAssignSpeakerTurn: (([Int], Int) -> Void)? = nil
+    var onMergeSpeakerTurn: (([Int], [Int]) -> Void)? = nil
 
     private var isPlaying: Bool {
         audioCapture.playingItemId == itemID && audioCapture.isPlayerPlaying
@@ -198,14 +204,30 @@ struct SyncedPlayerView: View {
                 onToggle: { audioCapture.toggleSyncedPlayback(for: itemID) }
             )
 
-            SyncedTextView(text: text, words: words, currentWordIndex: currentWordIndex,
-                           searchMatchWordIndices: searchMatchWordIndices,
-                           currentMatchPosition: currentMatchPosition,
-                           onSelectionChange: onSelectionChange) { time in
-                audioCapture.seekSynced(to: time, for: itemID)
+            if showSpeakers {
+                ScrollView {
+                    SpeakerTranscriptView(words: words, names: speakerNames, onRename: onRenameSpeaker,
+                                          onEditTurn: onEditSpeakerTurn, onAssignSpeaker: onAssignSpeakerTurn,
+                                          onMergeTurn: onMergeSpeakerTurn, highlightedWordIndex: currentWordIndex) { time in
+                        if audioCapture.playingItemId != itemID {
+                            audioCapture.toggleSyncedPlayback(for: itemID)
+                        }
+                        audioCapture.seekSynced(to: time, for: itemID)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                SyncedTextView(text: text, words: words, currentWordIndex: currentWordIndex,
+                               searchMatchWordIndices: searchMatchWordIndices,
+                               currentMatchPosition: currentMatchPosition,
+                               onSelectionChange: onSelectionChange) { time in
+                    audioCapture.seekSynced(to: time, for: itemID)
+                }
             }
         }
         .frame(maxWidth: NoteTypography.maxReadingWidth, alignment: .leading)
+        .frame(maxHeight: showSpeakers ? .infinity : nil, alignment: .top)
     }
 
     private func formatTime(_ seconds: Double) -> String {
@@ -516,7 +538,10 @@ struct ContentView: View {
     @State private var isSearching = false
     @State private var itemToDelete: UUID?
     @State private var showingDeleteAlert = false
-    @State private var selectedTimings: (words: [TimedWord], duration: Double)?
+    @State private var selectedTimings: TimingFilePayload?
+    @State private var showSpeakerTranscript = true
+    @State private var isRelabelingNote = false
+    @State private var showingMeetingRecorder = false
     
     @State private var showAboutSheet = false
     @State private var isFileDropTargeted = false
@@ -697,7 +722,7 @@ struct ContentView: View {
             }
         }
     }
-    
+
     private var sidebarView: some View {
         VStack(alignment: .leading, spacing: 16) {
             sidebarHeader
@@ -939,6 +964,19 @@ struct ContentView: View {
                                     }
                                 }
                                 Spacer(minLength: 8)
+                                if !isEditing, !isSearchBarVisible,
+                                   selectedTimings?.schemaVersion == 2 {
+                                    speakerModeButton
+                                    if selectedTimings?.canRetrySpeakerSeparation == true,
+                                       FileDiarization.isAvailable, audioCapture.hasAudioFile(for: selected) {
+                                        Button("Повторить разделение") { relabelNote(selected.id, retry: true) }
+                                            .disabled(isRelabelingNote || audioCapture.recordingState.phase != .idle)
+                                    }
+                                } else if !isEditing, !isSearchBarVisible, selectedTimings != nil,
+                                          FileDiarization.isAvailable, audioCapture.hasAudioFile(for: selected) {
+                                    Button("Разделить по участникам") { relabelNote(selected.id) }
+                                        .disabled(isRelabelingNote || audioCapture.recordingState.phase != .idle)
+                                }
                                 if !isEditing && !isSearchBarVisible {
                                     NoteSearchHint(action: toggleSearchBar)
                                 }
@@ -963,12 +1001,7 @@ struct ContentView: View {
                                     }
                                 }
                             } else if let timings = selectedTimings {
-                                SyncedPlayerView(text: selected.text, words: timings.words, audioDuration: timings.duration, itemID: selected.id,
-                                                 searchMatchWordIndices: cachedSyncedMatchIndices,
-                                                 currentMatchPosition: cachedSyncedMatchIndices.isEmpty ? -1 : currentMatchPosition,
-                                                 onSelectionChange: { range, rect in
-                                    handleNoteSelectionChange(range: range, screenRect: rect)
-                                })
+                                syncedTranscript(for: selected, timings: timings)
                             } else {
                                 NativeTextView(text: selected.text,
                                                searchRanges: cachedNativeMatchRanges,
@@ -980,6 +1013,7 @@ struct ContentView: View {
                             }
                         }
                     }
+                    .frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     UICard {
                         VStack(spacing: 24) {
@@ -1016,6 +1050,15 @@ struct ContentView: View {
                                 ) {
                                     audioCapture.importAndTranscribeFile()
                                 }
+
+                                HeroActionRow(
+                                    icon: "waveform",
+                                    badge: "",
+                                    title: "Записать встречу",
+                                    subtitle: "Микрофон и звук Mac на отдельных дорожках"
+                                ) {
+                                    showingMeetingRecorder = true
+                                }
                             }
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Что ещё умеет")
@@ -1048,7 +1091,7 @@ struct ContentView: View {
 
                                 HStack(spacing: 6) {
                                     Image(systemName: "arrow.down.doc").font(.system(size: 11, weight: .medium)).foregroundColor(.uiMidGray)
-                                    Text("Перетащите файл в окно программы — расшифровка начнётся автоматически")
+                                    Text("Перетащите файл в окно программы, чтобы выбрать параметры расшифровки")
                                         .font(UIStyleFont.body(size: 11, weight: .regular))
                                         .foregroundColor(.uiMidGray)
                                 }
@@ -1059,6 +1102,9 @@ struct ContentView: View {
             }.padding(20)
         }
         .onAppear { loadSelectedTimings() }
+        .sheet(isPresented: $showingMeetingRecorder) {
+            MeetingRecordingView()
+        }
         .onChange(of: selectedItemId) { _, newId in
             audioCapture.stopSyncedPlayback()
             if isEditing, let prev = editingItemID, prev != newId {
@@ -1069,6 +1115,7 @@ struct ContentView: View {
             if currentSelection != nil { currentSelection = nil }
             AISelectionToolbarPresenter.shared.close()
             if let id = newId { selectedTimings = audioCapture.timings(for: id) } else { selectedTimings = nil }
+            showSpeakerTranscript = true
             isSearchBarVisible = false
             transcriptSearchText = ""
             cachedSyncedMatchIndices = []
@@ -1128,6 +1175,107 @@ struct ContentView: View {
     private func loadSelectedTimings() {
         if let id = selectedItemId { selectedTimings = audioCapture.timings(for: id) }
         else { selectedTimings = nil }
+    }
+
+    private var speakerModeButton: some View {
+        let title = showSpeakerTranscript ? String(localized: "Обычный текст") : String(localized: "По участникам")
+        return Button(title) {
+            currentSelection = nil
+            AISelectionToolbarPresenter.shared.close()
+            showSpeakerTranscript.toggle()
+        }
+    }
+
+    @MainActor
+    private func relabelNote(_ id: UUID, retry: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = retry ? String(localized: "Повторить разделение") : String(localized: "Разделить по участникам")
+        alert.informativeText = retry
+            ? String(localized: "Если найдётся несколько голосов, новая разметка заменит текущие подписи участников. Может потребоваться загрузка модели.")
+            : String(localized: "Разметка добавится к этой заметке. Если модели нет на Mac, Голосок загрузит её.")
+        let speakerCountPicker = AudioCapture.speakerCountPicker()
+        alert.accessoryView = speakerCountPicker
+        alert.addButton(withTitle: String(localized: "Разделить"))
+        alert.addButton(withTitle: String(localized: "Отмена"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let speakerCount = AudioCapture.selectedSpeakerCount(speakerCountPicker)
+        isRelabelingNote = true
+        Task { @MainActor in
+            defer { isRelabelingNote = false }
+            do {
+                if let timing = try await audioCapture.diarizeSavedNote(id, speakerCount: speakerCount) {
+                    if selectedItemId == id { selectedTimings = timing; showSpeakerTranscript = true }
+                    OverlayPanelPresenter.showSuccess(file: OverlayFileContext(name: "", index: 1, total: 1))
+                    OverlayPanelPresenter.scheduleHide(after: OverlayTiming.fileSuccessHold)
+                    return
+                }
+            } catch {
+                AppLogger.shared.warn("Recognition", "Не удалось разделить участников сохранённой заметки")
+            }
+            OverlayPanelPresenter.showWarning(message: String(localized: "Не удалось разделить участников"),
+                                              detail: String(localized: "Исходная заметка сохранена"))
+        }
+    }
+
+    private func syncedTranscript(for note: TranscriptionItem, timings: TimingFilePayload) -> some View {
+        SyncedPlayerView(text: note.text, words: timings.words, audioDuration: timings.duration, itemID: note.id,
+                         searchMatchWordIndices: cachedSyncedMatchIndices,
+                         currentMatchPosition: cachedSyncedMatchIndices.isEmpty ? -1 : currentMatchPosition,
+                         onSelectionChange: { range, rect in
+                             handleNoteSelectionChange(range: range, screenRect: rect)
+                         }, speakerNames: timings.speakerNames ?? [:],
+                         showSpeakers: showSpeakerTranscript && !isSearchBarVisible && timings.schemaVersion == 2,
+                         onRenameSpeaker: { number in
+                             promptForSpeakerName(number, in: note.id)
+                         }, onEditSpeakerTurn: { indices, text in
+                             do {
+                                 if let timings = try audioCapture.editSpeakerTurn(in: note.id, wordIndices: indices, text: text) {
+                                     selectedTimings = timings
+                                 }
+                             } catch {
+                                 AppLogger.shared.warn("Recognition", "Не удалось сохранить исправление реплики")
+                             }
+                         }, onAssignSpeakerTurn: { indices, speaker in
+                             do {
+                                 if let timings = try audioCapture.assignSpeaker(in: note.id, wordIndices: indices, to: speaker) {
+                                     selectedTimings = timings
+                                 }
+                             } catch {
+                                 AppLogger.shared.warn("Recognition", "Не удалось сохранить участника реплики")
+                             }
+                         }, onMergeSpeakerTurn: { indices, target in
+                             do {
+                                 if let timings = try audioCapture.mergeSpeakerTurn(in: note.id, wordIndices: indices,
+                                                                                    into: target) {
+                                     selectedTimings = timings
+                                 }
+                             } catch {
+                                 AppLogger.shared.warn("Recognition", "Не удалось склеить реплики")
+                             }
+                         })
+    }
+
+    @MainActor
+    private func promptForSpeakerName(_ number: Int, in id: UUID) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Переименовать участника")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = String(localized: "Участник \(number)")
+        field.stringValue = selectedTimings?.speakerNames?[number] ?? ""
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: String(localized: "Сохранить"))
+        alert.addButton(withTitle: String(localized: "Отмена"))
+        guard alert.runModal() == .alertFirstButtonReturn, selectedItemId == id else { return }
+        do {
+            if let timings = try audioCapture.renameSpeaker(in: id, number: number, name: field.stringValue) {
+                selectedTimings = timings
+            }
+        } catch {
+            let warning = NSAlert()
+            warning.messageText = String(localized: "Не удалось сохранить имя участника")
+            warning.runModal()
+        }
     }
 
     // MARK: - Поиск по стенограмме (⌘ + F)
@@ -1359,11 +1507,14 @@ struct ContentView: View {
 
 private struct RecordingStatusFooter: View {
     var body: some View {
-        let status: (color: Color, title: LocalizedStringKey) = switch AudioCapture.shared.recordingState.phase {
-        case .idle: (.green, "Готов к работе")
-        case .starting: (.uiWarn, "Подключение...")
-        case .recording: (.uiEmber, "Запись...")
-        case .stopping, .processing: (.uiWarn, "Расшифровка...")
+        let recording = AudioCapture.shared.recordingState
+        let status: (color: Color, title: LocalizedStringKey) = switch (recording.phase, recording.diarizationStage) {
+        case (.processing, .loadingModels): (.uiWarn, "Загружаем модели…")
+        case (.processing, .separatingSpeakers): (.uiWarn, "Разделяем участников…")
+        case (.idle, _): (.green, "Готов к работе")
+        case (.starting, _): (.uiWarn, "Подключение...")
+        case (.recording, _): (.uiEmber, "Запись...")
+        case (.stopping, _), (.processing, _): (.uiWarn, "Расшифровка...")
         }
 
         HStack {
@@ -1397,7 +1548,9 @@ struct HeroActionRow: View {
                     Text(subtitle).font(UIStyleFont.body(size: 12, weight: .regular)).foregroundColor(.uiMidGray).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                Text(badge).font(UIStyleFont.body(size: 10, weight: .semibold)).tracking(0.5).foregroundColor(.uiMidGray)
+                if !badge.isEmpty {
+                    Text(badge).font(UIStyleFont.body(size: 10, weight: .semibold)).tracking(0.5).foregroundColor(.uiMidGray)
+                }
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundColor(.uiMidGray)
             }
             .padding(14)
@@ -1564,7 +1717,7 @@ struct FileDropOverlay: View {
                 }
 
                 VStack(spacing: 6) {
-                    Text(LocalizedStringKey("Перетащите файл — начнётся расшифровка"))
+                    Text(LocalizedStringKey("Отпустите файл, чтобы выбрать параметры расшифровки"))
                         .font(UIStyleFont.display(size: 17, weight: .bold))
                         .foregroundColor(.uiInk)
                         .multilineTextAlignment(.center)

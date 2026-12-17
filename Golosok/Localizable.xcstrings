@@ -86,6 +86,16 @@
         }
       }
     },
+    "%.1f / ~%.0f МБ" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$.1f / ~%2$.0f МБ"
+          }
+        }
+      }
+    },
     "%.1f сек" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -99,6 +109,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%.1f сек"
+          }
+        }
+      }
+    },
+    "%@ · ~%@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · ~%2$@"
           }
         }
       }
@@ -209,6 +229,9 @@
           }
         }
       }
+    },
+    "%lld сек" : {
+
     },
     "%lld симв." : {
       "localizations" : {
@@ -481,6 +504,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "0/0"
+          }
+        }
+      }
+    },
+    "2 участника" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 speakers"
+          }
+        }
+      }
+    },
+    "3 участника" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 speakers"
+          }
+        }
+      }
+    },
+    "4 участника" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4 speakers"
           }
         }
       }
@@ -1467,6 +1520,9 @@
         }
       }
     },
+    "Аудио встречи сохранено в черновиках" : {
+
+    },
     "Базовый" : {
       "localizations" : {
         "en" : {
@@ -1597,6 +1653,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Быстрый ввод"
+          }
+        }
+      }
+    },
+    "В комнате" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In person"
           }
         }
       }
@@ -1751,6 +1817,19 @@
         }
       }
     },
+    "Воспроизвести с %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play from %@"
+          }
+        }
+      }
+    },
+    "Воспроизвести с этого места" : {
+
+    },
     "ВРЕМЯ РЕЧИ" : {
       "localizations" : {
         "en" : {
@@ -1886,6 +1965,9 @@
         }
       }
     },
+    "Встреча сохранена частично" : {
+
+    },
     "ВТ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1925,6 +2007,17 @@
     },
     "Выберите промпт для ⌥⇧Space в настройках" : {
 
+    },
+    "Выберите, нужна ли разбивка текста по голосам. Если модели нет на Mac, её загрузка отобразится отдельным этапом." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose whether to label speakers. If a model is missing, its download will appear as a separate step."
+          }
+        }
+      }
     },
     "ВЫВОДЫ" : {
       "localizations" : {
@@ -2320,6 +2413,12 @@
     "Диктовка с обработкой ИИ" : {
 
     },
+    "Длительность записи" : {
+
+    },
+    "Для записи звонка нужна macOS 15 или новее." : {
+
+    },
     "дн." : {
       "localizations" : {
         "en" : {
@@ -2363,6 +2462,9 @@
         }
       }
     },
+    "Дождитесь завершения текущей записи или расшифровки." : {
+
+    },
     "Доступ к микрофону" : {
       "localizations" : {
         "en" : {
@@ -2394,6 +2496,9 @@
           }
         }
       }
+    },
+    "Если найдётся несколько голосов, новая разметка заменит текущие подписи участников. Может потребоваться загрузка модели." : {
+
     },
     "Живая расшифровка в островке" : {
       "localizations" : {
@@ -2441,6 +2546,16 @@
         }
       }
     },
+    "Завершить и расшифровать" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish and transcribe"
+          }
+        }
+      }
+    },
     "Заглушать звук на время записи" : {
       "localizations" : {
         "en" : {
@@ -2473,6 +2588,16 @@
         }
       }
     },
+    "Загружаем модели…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading models…"
+          }
+        }
+      }
+    },
     "Загружать обновления и устанавливать при выходе" : {
       "localizations" : {
         "en" : {
@@ -2493,6 +2618,9 @@
           }
         }
       }
+    },
+    "Загрузка модели голосов" : {
+
     },
     "Задачи и действия" : {
       "extractionState" : "stale",
@@ -2602,6 +2730,26 @@
         }
       }
     },
+    "Записать встречу" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record a meeting"
+          }
+        }
+      }
+    },
+    "Записывается только микрофон." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Records microphone audio only."
+          }
+        }
+      }
+    },
     "Запись голоса для распознавания моделью" : {
       "localizations" : {
         "en" : {
@@ -2650,6 +2798,9 @@
           }
         }
       }
+    },
+    "Запись не получила аудио." : {
+
     },
     "Запись отменена" : {
       "extractionState" : "stale",
@@ -2732,6 +2883,22 @@
           }
         }
       }
+    },
+    "Захват прерван. Завершите встречу, чтобы сохранить записанный фрагмент." : {
+
+    },
+    "Звонок" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call"
+          }
+        }
+      }
+    },
+    "Звук Mac" : {
+
     },
     "Здесь появится статистика после первой диктовки" : {
       "localizations" : {
@@ -2941,6 +3108,27 @@
         }
       }
     },
+    "Исправить реплику" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit speaker turn"
+          }
+        }
+      }
+    },
+    "Исправить текст…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit text…"
+          }
+        }
+      }
+    },
     "История" : {
       "localizations" : {
         "en" : {
@@ -2973,11 +3161,28 @@
         }
       }
     },
+    "Источник" : {
+
+    },
     "Исходная диктовка и повтор ИИ" : {
+
+    },
+    "Исходная заметка сохранена" : {
 
     },
     "Исходный текст сохранён и скопирован" : {
 
+    },
+    "К предыдущему участнику" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign to previous speaker"
+          }
+        }
+      }
     },
     "к прошлому периоду" : {
       "localizations" : {
@@ -2985,6 +3190,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "vs previous period"
+          }
+        }
+      }
+    },
+    "К следующему участнику" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign to next speaker"
           }
         }
       }
@@ -3178,6 +3394,9 @@
         }
       }
     },
+    "Микрофон" : {
+
+    },
     "МИКРОФОН" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3204,6 +3423,29 @@
           }
         }
       }
+    },
+    "Микрофон и звук Mac записываются отдельно. Наушники помогают избежать эха." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone and Mac audio are recorded separately. Headphones help prevent echo."
+          }
+        }
+      }
+    },
+    "Микрофон и звук Mac на отдельных дорожках" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone and Mac audio on separate tracks"
+          }
+        }
+      }
+    },
+    "Микрофон недоступен." : {
+
     },
     "мин" : {
       "localizations" : {
@@ -3244,6 +3486,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Минуты"
+          }
+        }
+      }
+    },
+    "Модели…" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models…"
           }
         }
       }
@@ -3527,6 +3780,16 @@
         }
       }
     },
+    "Начать запись" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start recording"
+          }
+        }
+      }
+    },
     "Начать использование" : {
       "localizations" : {
         "en" : {
@@ -3611,6 +3874,9 @@
         }
       }
     },
+    "Не удалось разделить участников" : {
+
+    },
     "Не удалось разобрать ответ" : {
       "localizations" : {
         "en" : {
@@ -3642,6 +3908,12 @@
           }
         }
       }
+    },
+    "Не удалось сохранить аудио встречи." : {
+
+    },
+    "Не удалось сохранить имя участника" : {
+
     },
     "НЕД." : {
       "extractionState" : "stale",
@@ -4090,6 +4362,9 @@
         }
       }
     },
+    "Обычный текст" : {
+
+    },
     "Опишите задачу: что ИИ должен сделать с расшифрованным текстом." : {
       "localizations" : {
         "en" : {
@@ -4344,6 +4619,9 @@
         }
       }
     },
+    "Отпустите файл, чтобы выбрать параметры расшифровки" : {
+
+    },
     "Очистить" : {
       "localizations" : {
         "en" : {
@@ -4477,6 +4755,29 @@
     "Перед вставкой выбранный ИИ преобразует диктовку по этому промпту. Для Голосок+ используется модель, выбранная в аккаунте. Режим записи такой же, как у обычной диктовки." : {
 
     },
+    "Переименовать" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename"
+          }
+        }
+      }
+    },
+    "Переименовать участника" : {
+
+    },
+    "Переименовать участника %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename speaker %@"
+          }
+        }
+      }
+    },
     "Переписать в пост или письмо" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4529,6 +4830,7 @@
       }
     },
     "Перетащите файл — начнётся расшифровка" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4545,6 +4847,7 @@
       }
     },
     "Перетащите файл в окно программы — расшифровка начнётся автоматически" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4559,6 +4862,9 @@
           }
         }
       }
+    },
+    "Перетащите файл в окно программы, чтобы выбрать параметры расшифровки" : {
+
     },
     "Печатать расшифровку прямо в место курсора" : {
       "localizations" : {
@@ -4637,6 +4943,9 @@
         }
       }
     },
+    "По участникам" : {
+
+    },
     "Повторить" : {
       "localizations" : {
         "en" : {
@@ -4654,6 +4963,12 @@
       }
     },
     "Повторить обработку ИИ" : {
+
+    },
+    "Повторить разделение" : {
+
+    },
+    "Подготовка аудио…" : {
 
     },
     "Поддержка" : {
@@ -4962,6 +5277,16 @@
         }
       }
     },
+    "Править реплику" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit turn"
+          }
+        }
+      }
+    },
     "Предупреждения" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5097,6 +5422,9 @@
         }
       }
     },
+    "Проверьте дорожки и подписи участников в заметке." : {
+
+    },
     "Проверять обновления автоматически" : {
       "localizations" : {
         "en" : {
@@ -5212,6 +5540,9 @@
         }
       }
     },
+    "Разбивка по участникам подписывает, кто произнёс каждую реплику. При первой обработке Голосок может скачать модель. Ход работы виден в Островке." : {
+
+    },
     "Развернуть Голосок" : {
       "localizations" : {
         "en" : {
@@ -5224,6 +5555,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Развернуть Голосок"
+          }
+        }
+      }
+    },
+    "Разделение голосов доступно в macOS 15 и новее." : {
+
+    },
+    "Разделение по участникам доступно в macOS 15 и новее при наличии движка." : {
+
+    },
+    "Разделить" : {
+
+    },
+    "Разделить по участникам" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separate speakers"
+          }
+        }
+      }
+    },
+    "Разделяем участников…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separating speakers…"
           }
         }
       }
@@ -5245,6 +5605,19 @@
         }
       }
     },
+    "Разметка добавится к этой заметке. Если модели нет на Mac, Голосок загрузит её." : {
+
+    },
+    "Разметка появится в заметке после остановки. При необходимости Голосок загрузит модель." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker labels appear in the note after recording stops. Golosok downloads a model if needed."
+          }
+        }
+      }
+    },
     "Разрешите доступ" : {
       "localizations" : {
         "en" : {
@@ -5261,6 +5634,9 @@
         }
       }
     },
+    "Разрешите доступ к микрофону в настройках macOS." : {
+
+    },
     "Разрешите доступ к микрофону для записи речи.\nОстальные опции можно настроить позже." : {
       "localizations" : {
         "en" : {
@@ -5276,6 +5652,9 @@
           }
         }
       }
+    },
+    "Разрешите запись экрана и системного звука для Голоска в настройках macOS." : {
+
     },
     "Разрешить" : {
       "localizations" : {
@@ -5319,6 +5698,26 @@
         }
       }
     },
+    "Расшифровать без разделения" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe without speakers"
+          }
+        }
+      }
+    },
+    "Расшифровать по участникам" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe with speakers"
+          }
+        }
+      }
+    },
     "Расшифровать файл" : {
       "localizations" : {
         "en" : {
@@ -5334,6 +5733,9 @@
           }
         }
       }
+    },
+    "Расшифровка аудио…" : {
+
     },
     "Расшифровка встреч Zoom, Телемоста и любых медиафайлов: MP3, MP4, WebM" : {
       "extractionState" : "stale",
@@ -5367,6 +5769,9 @@
           }
         }
       }
+    },
+    "Расшифровка…" : {
+
     },
     "Редактировать" : {
       "localizations" : {
@@ -5442,6 +5847,9 @@
         }
       }
     },
+    "Реплики из исходной расшифровки" : {
+
+    },
     "Речь не распознана" : {
       "localizations" : {
         "en" : {
@@ -5457,6 +5865,9 @@
           }
         }
       }
+    },
+    "Речь не распознана. Аудио встречи сохранено." : {
+
     },
     "РИТМ НЕДЕЛИ" : {
       "extractionState" : "stale",
@@ -5866,6 +6277,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скачивание..."
+          }
+        }
+      }
+    },
+    "Склеить с предыдущей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge with previous turn"
+          }
+        }
+      }
+    },
+    "Склеить со следующей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge with next turn"
           }
         }
       }
@@ -6323,6 +6754,9 @@
         }
       }
     },
+    "Текст сохранён без разделения по участникам" : {
+
+    },
     "Текст сразу появится под курсором в любом приложении" : {
       "localizations" : {
         "en" : {
@@ -6657,6 +7091,22 @@
         }
       }
     },
+    "Участник %lld" : {
+
+    },
+    "Участник не определён" : {
+
+    },
+    "Файлов без разметки: %lld из %lld" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Файлов без разметки: %1$lld из %2$lld"
+          }
+        }
+      }
+    },
     "ч" : {
       "localizations" : {
         "en" : {
@@ -6701,6 +7151,9 @@
         }
       }
     },
+    "Часть аудио не удалось записать. Завершите встречу, чтобы сохранить доступные дорожки." : {
+
+    },
     "ЧАЩЕ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6724,6 +7177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You dictate most often at %@"
+          }
+        }
+      }
+    },
+    "Число участников: автоматически" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speakers: Automatic"
           }
         }
       }

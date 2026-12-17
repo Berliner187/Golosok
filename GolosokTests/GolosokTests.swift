@@ -197,6 +197,120 @@ struct GolosokTests {
         texts.enumerated().map { TimedWord(text: $0.element, start: Double($0.offset), end: Double($0.offset) + 1) }
     }
 
+    @Test func diarizationKeepsSpeakerNumbersAcrossTurnsAndLeavesOverlapUnassigned() {
+        let words = timedWords(["привет", "вместе", "ответ", "пауза", "снова"])
+        let intervals = [
+            SpeakerInterval(speakerID: "remote", startSeconds: 1.2, endSeconds: 3),
+            SpeakerInterval(speakerID: "local", startSeconds: 4, endSeconds: 5),
+            SpeakerInterval(speakerID: "local", startSeconds: 0, endSeconds: 1.8),
+        ]
+        let labeled = FileDiarization.assignSpeakers(to: words, intervals: intervals)
+        #expect(labeled.map(\.speaker) == [1, nil, 2, nil, 1])
+        #expect(labeled.map(\.text) == words.map(\.text))
+    }
+
+    @Test func diarizationLabelsWordsAtSegmentEdgesAndShortModelGaps() {
+        let words = [
+            TimedWord(text: "номер", start: 0.8, end: 1.2),
+            TimedWord(text: "такой", start: 1.2, end: 1.5),
+            TimedWord(text: "большой", start: 1.6, end: 1.9),
+            TimedWord(text: "ответ", start: 2.2, end: 2.6),
+        ]
+        let intervals = [
+            SpeakerInterval(speakerID: "first", startSeconds: 0, endSeconds: 1.1),
+            SpeakerInterval(speakerID: "first", startSeconds: 1.45, endSeconds: 1.55),
+            SpeakerInterval(speakerID: "first", startSeconds: 1.95, endSeconds: 2.05),
+            SpeakerInterval(speakerID: "second", startSeconds: 2.2, endSeconds: 2.7),
+        ]
+        #expect(FileDiarization.assignSpeakers(to: words, intervals: intervals).map(\.speaker) == [1, 1, 1, 2])
+    }
+
+    @Test func diarizationDoesNotGuessAcrossAContestedGap() {
+        let words = [TimedWord(text: "неясно", start: 1.1, end: 1.3)]
+        let intervals = [
+            SpeakerInterval(speakerID: "first", startSeconds: 0, endSeconds: 1),
+            SpeakerInterval(speakerID: "second", startSeconds: 1.4, endSeconds: 2),
+        ]
+        #expect(FileDiarization.assignSpeakers(to: words, intervals: intervals).first?.speaker == nil)
+    }
+
+    @Test func diarizationUsesWordOnsetWhenTimestampIncludesLongSilence() {
+        let word = TimedWord(text: "большой?", start: 14.36, end: 16.2)
+        let intervals = [
+            SpeakerInterval(speakerID: "first", startSeconds: 13.28, endSeconds: 14.16),
+            SpeakerInterval(speakerID: "second", startSeconds: 16.195, endSeconds: 17),
+        ]
+        #expect(FileDiarization.assignSpeakers(to: [word], intervals: intervals).first?.speaker == 1)
+    }
+
+    @Test func sortformerStitchesSpeakerIdentityAtWindowBoundary() {
+        let intervals = [
+            SpeakerInterval(speakerID: "A", startSeconds: 0, endSeconds: 3),
+            SpeakerInterval(speakerID: "B", startSeconds: 3, endSeconds: 30.72),
+            SpeakerInterval(speakerID: "C", startSeconds: 30.72, endSeconds: 31.5),
+            SpeakerInterval(speakerID: "A", startSeconds: 31.5, endSeconds: 32),
+            SpeakerInterval(speakerID: "C", startSeconds: 32, endSeconds: 35),
+        ]
+        #expect(FileDiarization.stitchSortformerSpeakers(intervals, count: 2)?.map(\.speakerID)
+                == ["A", "B", "B", "A", "B"])
+        let distinctThird = SpeakerInterval(speakerID: "C", startSeconds: 20, endSeconds: 22)
+        #expect(FileDiarization.stitchSortformerSpeakers(Array(intervals.prefix(2)) + [distinctThird], count: 2) == nil)
+    }
+
+    @Test func oldTimingFilesStillDecodeWithoutSpeakerMetadata() throws {
+        let json = #"{"words":[{"text":"да","start":0,"end":1}],"duration":1}"#
+        let timings = try JSONDecoder().decode(TimingFilePayload.self, from: Data(json.utf8))
+        #expect(timings.words.first?.speaker == nil)
+        #expect(timings.schemaVersion == nil)
+    }
+
+    @Test func twoSpeakerImportCanBeRelabeledWithoutAffectingMeetingTracks() {
+        let words = [TimedWord(text: "да", start: 0, end: 1, speaker: 1),
+                     TimedWord(text: "нет", start: 1, end: 2, speaker: 2)]
+        #expect(TimingFilePayload(words: words, duration: 60, schemaVersion: 2).canRetrySpeakerSeparation)
+        let meetingWords = words.map { word in
+            var word = word
+            word.track = 0
+            return word
+        }
+        #expect(!TimingFilePayload(words: meetingWords, duration: 60, schemaVersion: 2).canRetrySpeakerSeparation)
+    }
+
+    @Test func overlappingMeetingTracksKeepContinuousTurnsOnEachTrack() {
+        let words = [
+            TimedWord(text: "Добрый", start: 0, end: 1, speaker: 1, track: 0),
+            TimedWord(text: "Привет", start: 0.5, end: 1.5, speaker: 2, track: 1),
+            TimedWord(text: "день", start: 1, end: 2, speaker: 1, track: 0),
+        ]
+        #expect(FileDiarization.turns(in: words).map { $0.map(\.text) } == [["Добрый", "день"], ["Привет"]])
+        #expect(FileDiarization.turnWordIndices(in: words) == [[0, 2], [1]])
+    }
+
+    @Test func assigningShortUnknownTurnToPreviousSpeakerMergesIt() {
+        var words = [TimedWord(text: "по", start: 11.28, end: 11.48, speaker: 1),
+                     TimedWord(text: "номеру.", start: 11.6, end: 13.2),
+                     TimedWord(text: "Что?", start: 13.48, end: 13.8, speaker: 2)]
+        #expect(FileDiarization.turnWordIndices(in: words) == [[0], [1], [2]])
+        words[1].speaker = 1
+        #expect(FileDiarization.turnWordIndices(in: words) == [[0, 1], [2]])
+    }
+
+    @Test func manuallyGroupedTurnsStayTogetherAcrossLongPause() {
+        let group = UUID()
+        let words = [TimedWord(text: "первая", start: 0, end: 1, speaker: 1, turnGroup: group),
+                     TimedWord(text: "вторая", start: 3, end: 4, speaker: 1, turnGroup: group)]
+        #expect(FileDiarization.turnWordIndices(in: words) == [[0, 1]])
+    }
+
+    @Test func speakerMetadataSurvivesNormalizationAndSerialization() throws {
+        let words = [TimedWord(text: "да", start: 1000, end: 2000, speaker: 2)]
+        let normalized = AudioCapture.normalizedWords(words, duration: 2)
+        let payload = TimingFilePayload(words: normalized, duration: 2, schemaVersion: 2, speakerNames: [2: "Анна"])
+        let decoded = try JSONDecoder().decode(TimingFilePayload.self, from: JSONEncoder().encode(payload))
+        #expect(decoded.words == [TimedWord(text: "да", start: 1, end: 2, speaker: 2)])
+        #expect(decoded.speakerNames?[2] == "Анна")
+    }
+
     private func wordRanges(_ text: String, _ words: [TimedWord]) -> [NSRange] {
         SyncedTextView.Coordinator(onSeek: { _ in }).wordRanges(text: text, words: words)
     }

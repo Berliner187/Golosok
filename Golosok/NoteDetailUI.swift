@@ -1,6 +1,205 @@
 import SwiftUI
 import AppKit
 
+struct SpeakerTranscriptView: View {
+    @State private var editingStart: Int?
+    @State private var draftText = ""
+    let words: [TimedWord]
+    let names: [Int: String]
+    var onRename: ((Int) -> Void)?
+    var onEditTurn: (([Int], String) -> Void)?
+    var onAssignSpeaker: (([Int], Int) -> Void)?
+    var onMergeTurn: (([Int], [Int]) -> Void)?
+    var highlightedWordIndex: Int?
+    let onSeek: (Double) -> Void
+
+    private var turns: [[Int]] {
+        FileDiarization.turnWordIndices(in: words)
+    }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 6) {
+            Text("Реплики из исходной расшифровки")
+                .font(.footnote)
+                .foregroundStyle(Color.uiMidGray)
+                .padding(.bottom, 8)
+            ForEach(Array(turns.enumerated()), id: \.offset) { position, indices in
+                if let firstIndex = indices.first {
+                    let first = words[firstIndex]
+                    HStack(alignment: .top, spacing: 12) {
+                        speakerMarker(for: first.speaker)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                speakerName(for: first.speaker)
+                                Spacer(minLength: 8)
+                                turnMenu(indices: indices, position: position)
+                                playbackButton(at: first.start)
+                            }
+                            if editingStart == firstIndex {
+                                TextEditor(text: $draftText)
+                                    .font(.system(size: NoteTypography.fontSize))
+                                    .foregroundStyle(Color.uiInk)
+                                    .frame(height: max(90, CGFloat(draftText.count / 45 + 2) * 26))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.uiHairline))
+                                HStack {
+                                    Button("Отмена") { editingStart = nil }
+                                    Button("Сохранить") {
+                                        onEditTurn?(indices, draftText)
+                                        editingStart = nil
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Color.uiInk)
+                                }
+                            } else {
+                                Text(highlightedText(for: indices))
+                                    .font(.system(size: NoteTypography.fontSize))
+                                    .foregroundStyle(Color.uiInk)
+                                    .lineSpacing(4)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        if first.speaker?.isMultiple(of: 2) == true {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.uiInk.opacity(0.045))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func turnMenu(indices: [Int], position: Int) -> some View {
+        if onEditTurn != nil || onAssignSpeaker != nil {
+            Menu {
+                if onEditTurn != nil {
+                    Button("Исправить текст…") {
+                        draftText = indices.map { words[$0].text }.joined(separator: " ")
+                        editingStart = indices.first
+                    }
+                }
+                if let onAssignSpeaker {
+                    let previous = position > 0 ? turns[position - 1] : nil
+                    let next = position + 1 < turns.count ? turns[position + 1] : nil
+                    if let previous, let first = previous.first, words[first].speaker != nil,
+                       words[first].track == words[indices[0]].track, let onMergeTurn {
+                        Button("Склеить с предыдущей") { onMergeTurn(indices, previous) }
+                    }
+                    if let next, let first = next.first, words[first].speaker != nil,
+                       words[first].track == words[indices[0]].track, let onMergeTurn {
+                        Button("Склеить со следующей") { onMergeTurn(indices, next) }
+                    }
+                    Divider()
+                    ForEach(Array(Set(words.compactMap(\.speaker))).sorted(), id: \.self) { speaker in
+                        Button(names[speaker] ?? String(localized: "Участник \(speaker)")) {
+                            onAssignSpeaker(indices, speaker)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 24, height: 24)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Править реплику")
+            .accessibilityLabel("Править реплику")
+        }
+    }
+
+    private func highlightedText(for indices: [Int]) -> AttributedString {
+        var result = AttributedString()
+        for (position, index) in indices.enumerated() {
+            var word = AttributedString((position == 0 ? "" : " ") + words[index].text)
+            if index == highlightedWordIndex { word.backgroundColor = Color.uiInk.opacity(0.18) }
+            result += word
+        }
+        return result
+    }
+
+    @ViewBuilder
+    private func speakerMarker(for number: Int?) -> some View {
+        if let number {
+            Text("\(number)")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(number == 1 ? Color.uiPaper : Color.uiInk)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(number == 1 ? Color.uiInk : Color.uiInk.opacity(0.10)))
+                .overlay(Circle().strokeBorder(number == 1 ? Color.clear : Color.uiHairline, lineWidth: 1))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "questionmark")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.uiMidGray)
+                .frame(width: 28, height: 28)
+                .overlay(Circle().strokeBorder(Color.uiHairline, lineWidth: 1))
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func speakerName(for number: Int?) -> some View {
+        if let number {
+            let name = names[number] ?? String(localized: "Участник \(number)")
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.uiInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let onRename {
+                    Button {
+                        onRename(number)
+                    } label: {
+                        Label("Переименовать", systemImage: "pencil")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Переименовать участника")
+                    .accessibilityLabel("Переименовать участника \(name)")
+                }
+            }
+        } else {
+            Text("Участник не определён")
+                .font(.subheadline)
+                .foregroundStyle(Color.uiMidGray)
+        }
+    }
+
+    private func playbackButton(at seconds: Double) -> some View {
+        let timestamp = timeLabel(seconds)
+        return Button {
+            onSeek(seconds)
+        } label: {
+            Label {
+                Text(verbatim: timestamp).monospacedDigit()
+            } icon: {
+                Image(systemName: "play.fill")
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .help("Воспроизвести с этого места")
+        .accessibilityLabel("Воспроизвести с \(timestamp)")
+    }
+
+    private func timeLabel(_ seconds: Double) -> String {
+        let second = Int(max(0, seconds))
+        if second >= 3600 {
+            return String(format: "%d:%02d:%02d", second / 3600, second / 60 % 60, second % 60)
+        }
+        return String(format: "%02d:%02d", second / 60, second % 60)
+    }
+}
+
 // MARK: - Типографика текста заметки
 
 /// Единые параметры чтения: комфортная длина строки, воздух между строками и абзацами.

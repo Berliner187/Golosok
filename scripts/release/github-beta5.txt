@@ -1,0 +1,13 @@
+## Golosok 1.15.0-beta.5 (build 8)
+
+### Что нового
+
+- Запись встреч и локальное разделение расшифровки по участникам.
+- Подсветка слов при воспроизведении, правка реплик прямо в тексте и склейка с соседними.
+- Более чёткое чёрно-белое оформление диалога.
+
+### What's new
+
+- Meeting recording and local speaker separation for transcripts.
+- Word highlighting during playback, inline turn editing, and merging with adjacent turns.
+- Clearer monochrome conversation layout.

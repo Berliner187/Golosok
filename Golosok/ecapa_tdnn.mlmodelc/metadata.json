@@ -1,0 +1,90 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "storagePrecision" : "Mixed (Float32, Palettized (6 bits))",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 1 × 192)",
+        "shortDescription" : "",
+        "shape" : "[1, 1, 192]",
+        "name" : "embedding",
+        "type" : "MultiArray"
+      }
+    ],
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 7,
+    "mlProgramOperationTypeHistogram" : {
+      "Transpose" : 3,
+      "Squeeze" : 1,
+      "Ios16.reduceMean" : 4,
+      "Ios16.softmax" : 1,
+      "Split" : 3,
+      "Ios16.linear" : 1,
+      "Ios16.add" : 21,
+      "Ios16.realDiv" : 1,
+      "Ios16.reduceMax" : 1,
+      "Concat" : 6,
+      "Ios16.reduceSum" : 5,
+      "Ios16.sigmoid" : 3,
+      "Tile" : 2,
+      "Ios16.fillLike" : 1,
+      "Pad" : 23,
+      "Ios16.log" : 1,
+      "ExpandDims" : 7,
+      "Ios16.sub" : 4,
+      "Ios16.conv" : 40,
+      "Ios16.clip" : 4,
+      "Ios16.constexprLutToDense" : 41,
+      "Ios16.pow" : 3,
+      "Ios16.reshape" : 3,
+      "Stack" : 1,
+      "Ios16.maximum" : 1,
+      "Ios16.relu" : 33,
+      "Ios16.batchNorm" : 31,
+      "Ios16.sqrt" : 2,
+      "Ios16.mul" : 9,
+      "Ios16.tanh" : 1
+    },
+    "computePrecision" : "Mixed (Float32, Int32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "13.0",
+      "tvOS" : "16.0",
+      "visionOS" : "1.0",
+      "watchOS" : "9.0",
+      "iOS" : "16.0",
+      "macCatalyst" : "16.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.conversion_date" : "2026-08-19",
+      "com.github.apple.coremltools.source" : "torch==2.13.0",
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.source_dialect" : "TorchScript"
+    },
+    "inputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 48000)",
+        "shortDescription" : "",
+        "shape" : "[1, 48000]",
+        "name" : "waveform",
+        "type" : "MultiArray"
+      }
+    ],
+    "generatedClassName" : "ecapa_tdnn_pal",
+    "method" : "predict"
+  }
+]

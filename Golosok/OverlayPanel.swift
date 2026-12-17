@@ -60,6 +60,8 @@ struct OverlayFileContext: Equatable {
     let name: String
     let index: Int
     let total: Int
+    var diarizationStage: FileDiarization.Stage? = nil
+    var isPreparingAudio = false
 }
 
 enum OverlayPhase: Equatable {
@@ -84,6 +86,7 @@ final class OverlayPanelState {
     private(set) var samples: [Float] = Array(repeating: 0.15, count: 18)
     /// Не nil — идёт работа с файлом (кольцо); nil — диктовка с микрофона (волна).
     private(set) var file: OverlayFileContext?
+    private(set) var modelDownload: FileDiarization.DownloadStatus?
     /// Вторая строка под предупреждением (имя файла).
     private(set) var detail: String?
     /// Растёт при каждой ошибке: запускает пружинную тряску карточки.
@@ -214,11 +217,19 @@ final class OverlayPanelState {
     }
 
     func showProcessing(progress: Double, file: OverlayFileContext) {
-        if self.file != file { self.file = file }
+        if self.file != file {
+            modelDownload = nil
+            self.file = file
+        }
         detail = nil
         let clamped = min(max(progress, 0), 1)
         if case .processing(let current) = phase, abs(current - clamped) < 0.001 { return }
         phase = .processing(progress: clamped)
+    }
+
+    func updateModelDownload(_ status: FileDiarization.DownloadStatus) {
+        guard case .processing = phase, file?.diarizationStage == .loadingModels else { return }
+        modelDownload = status
     }
 
     func showWarning(_ message: String, detail: String?, file: OverlayFileContext?) {
@@ -241,6 +252,7 @@ final class OverlayPanelState {
     func reset() {
         phase = .idle
         file = nil
+        modelDownload = nil
         detail = nil
         elapsedSeconds = 0
         samples = Array(repeating: 0.15, count: 18)
@@ -459,6 +471,10 @@ final class OverlayPanelManager {
     func showProcessing(progress: Double, file: OverlayFileContext) {
         state.showProcessing(progress: progress, file: file)
         present()
+    }
+
+    func updateModelDownload(_ status: FileDiarization.DownloadStatus) {
+        state.updateModelDownload(status)
     }
 
     func showWarning(message: String, detail: String?, file: OverlayFileContext?) {
@@ -835,6 +851,10 @@ enum OverlayPanelPresenter {
         perform { OverlayPanelManager.shared.showProcessing(progress: progress, file: file) }
     }
 
+    static func updateModelDownload(_ status: FileDiarization.DownloadStatus) {
+        perform { OverlayPanelManager.shared.updateModelDownload(status) }
+    }
+
     static func showWarning(message: String, detail: String? = nil, file: OverlayFileContext? = nil) {
         perform { OverlayPanelManager.shared.showWarning(message: message, detail: detail, file: file) }
     }
@@ -878,7 +898,9 @@ struct FloatingWidgetView: View {
     private var cardWidth: CGFloat {
         if state.isLiveExpanded { return OverlayMetrics.liveCardWidth }
         switch state.phase {
-        case .recording, .processing: return 132
+        case .recording: return 132
+        case .processing: return 232
+        case .transcribing: return 180
         case .warning: return 232
         case .aiProcessing: return 132
         case .success: return state.file == nil ? 84 : 132
@@ -977,6 +999,10 @@ private struct OrbCardContent: View {
     }
 
     private var fileProgress: Double {
+        if state.file?.diarizationStage == .loadingModels, let download = state.modelDownload {
+            return min(1, Double(download.downloadedBytes) / Double(max(1, download.estimatedTotalBytes)))
+        }
+        if state.file?.diarizationStage != nil { return 0 }
         if case .processing(let progress) = state.phase { return progress }
         return 0
     }
@@ -1086,21 +1112,12 @@ private struct OrbCardContent: View {
                 .frame(width: 46, alignment: .leading)
                 .transition(.opacity)
         case .processing(let progress):
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(Int(progress * 100))%")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(ink.opacity(0.85))
-                    .contentTransition(.numericText(value: progress))
-                if let file = state.file, file.total > 1 {
-                    Text("\(file.index) из \(file.total)")
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(ink.opacity(0.55))
-                }
-            }
-            .frame(width: 56, alignment: .leading)
-            .transition(.opacity)
+            fileStatus(progress)
+        case .transcribing:
+            Text("Расшифровка…")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ink.opacity(0.85))
+                .frame(width: 104, alignment: .leading)
         case .success:
             if let file = state.file {
                 VStack(alignment: .leading, spacing: 1) {
@@ -1138,6 +1155,43 @@ private struct OrbCardContent: View {
         default:
             EmptyView()
         }
+    }
+
+    private func fileStatus(_ progress: Double) -> some View {
+        let file = state.file
+        let stage = file?.diarizationStage
+        let title: LocalizedStringKey = switch stage {
+        case .loadingModels: "Загрузка модели голосов"
+        case .separatingSpeakers: "Разделяем участников…"
+        case nil: file?.isPreparingAudio == true ? "Подготовка аудио…" : "Расшифровка аудио…"
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(ink.opacity(0.88))
+                .lineLimit(1)
+            Group {
+                if stage == .loadingModels, let download = state.modelDownload {
+                    let downloaded = Double(download.downloadedBytes) / 1_000_000
+                    let total = Double(download.estimatedTotalBytes) / 1_000_000
+                    let size = String(localized: "\(downloaded, specifier: "%.1f") / ~\(total, specifier: "%.0f") МБ")
+                    if let seconds = download.remainingSeconds, seconds.isFinite, seconds >= 1 {
+                        Text("\(size) · ~\(Self.format(Int(min(seconds, 359_999))))")
+                    } else {
+                        Text(size)
+                    }
+                } else if let file, file.total > 1 {
+                    Text("\(file.index) из \(file.total)")
+                } else if stage == nil, progress > 0, progress < 1 {
+                    Text("\(Int(progress * 100))%")
+                }
+            }
+            .font(.system(size: 10, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(ink.opacity(0.65))
+            .lineLimit(1)
+        }
+        .frame(width: 145, alignment: .leading)
     }
 
     private static func format(_ seconds: Int) -> String {
@@ -1456,6 +1510,11 @@ private struct RingGlyph: View {
 
             if fi < head { dotSize = 2.3 * sc; alpha = 1 }
             if fi < head, fi > head - 2.5, !d.failing, d.doneU == 0 { dotSize = 3.1 * sc }
+            if head < 0.1, d.doneU == 0, !d.failing {
+                let cursor = calm ? 0 : (t * 18).truncatingRemainder(dividingBy: Double(n))
+                let distance = (cursor - fi + Double(n)).truncatingRemainder(dividingBy: Double(n))
+                alpha += 0.72 * max(0, 1 - distance / 7)
+            }
 
             if d.doneU > 0 {
                 let l = ovClamp((u - fi / Double(n) * 0.35) / 0.65)

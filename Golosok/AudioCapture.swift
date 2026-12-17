@@ -78,15 +78,24 @@ struct TranscriptionItem: Identifiable, Codable, Hashable {
     }
 }
 
-struct TimedWord: Codable, Hashable {
+struct TimedWord: Codable, Hashable, Sendable {
     let text: String
     let start: Double
     let end: Double
+    var speaker: Int? = nil
+    var track: Int? = nil
+    var turnGroup: UUID? = nil
 }
 
-struct TimingFilePayload: Codable {
+struct TimingFilePayload: Codable, Sendable {
     let words: [TimedWord]
     let duration: Double
+    var schemaVersion: Int? = nil
+    var speakerNames: [Int: String]? = nil
+
+    var canRetrySpeakerSeparation: Bool {
+        schemaVersion == 2 && words.allSatisfy { $0.track == nil }
+    }
 }
 
 struct SubtitleCue: Equatable {
@@ -109,6 +118,7 @@ final class PlaybackState {
 final class RecordingState {
     enum Phase { case idle, starting, recording, stopping, processing }
     fileprivate(set) var phase: Phase = .idle
+    fileprivate(set) var diarizationStage: FileDiarization.Stage?
 }
 
 class AudioCapture: NSObject, ObservableObject {
@@ -139,6 +149,159 @@ class AudioCapture: NSObject, ObservableObject {
     private var pasteTarget: NSRunningApplication?
     /// Очередь импорта: файлы, которые не удалось распознать (имя, причина). Только main.
     private var queueFailures: [(name: String, reason: String)] = []
+    private var queueDiarizationFailures = 0
+
+    @MainActor
+    func reserveMeeting() -> Bool {
+        guard recordingState.phase == .idle, !AppActivity.shared.terminating else { return false }
+        recordingState.phase = .processing
+        return true
+    }
+
+    @MainActor
+    func releaseMeeting() {
+        recordingState.diarizationStage = nil
+        recordingState.phase = .idle
+    }
+
+    private static func showDiarizationStage(_ stage: FileDiarization.Stage, file: OverlayFileContext) {
+        DispatchQueue.main.async {
+            let state = AudioCapture.shared.recordingState
+            guard state.phase == .processing else { return }
+            state.diarizationStage = stage
+            var context = file
+            context.diarizationStage = stage
+            OverlayPanelManager.shared.showProcessing(progress: Double(context.index) / Double(context.total), file: context)
+        }
+    }
+
+    @MainActor
+    func saveMeeting(_ recording: RecordedMeeting, diarize: Bool) async throws -> Bool {
+        let id = UUID()
+        guard let audioURL = audioFileURL(for: id), let timingsURL = timingsFileURL(for: id) else {
+            throw MeetingCaptureError.cannotWrite
+        }
+        let processed = try await Task.detached(priority: .utility) { [self] in
+            let tracks = [recording.microphone, recording.systemAudio].compactMap { $0 }
+            let mixedURL = recording.directory.appendingPathComponent("playback.wav")
+            try self.mixMeetingTracks(tracks, to: mixedURL)
+            var words: [TimedWord] = []
+            var unalignedText: [String] = []
+            var missingLabels = false
+            var lastSpeaker = 0
+            for (index, track) in tracks.enumerated() {
+                let transcript = self.runCLIOnWav(wavURL: track)
+                guard !transcript.text.isEmpty else { continue }
+                let trackFile = try AVAudioFile(forReading: track)
+                let duration = Double(trackFile.length) / trackFile.processingFormat.sampleRate
+                var trackWords = Self.normalizedWords(transcript.words, duration: duration)
+                if diarize, !trackWords.isEmpty {
+                    do {
+                        let intervals = try FileDiarization.intervals(
+                            for: track, duration: duration,
+                            onStage: { stage in
+                                Self.showDiarizationStage(stage, file: OverlayFileContext(name: "", index: index + 1, total: tracks.count))
+                            }, onDownload: OverlayPanelPresenter.updateModelDownload)
+                        trackWords = FileDiarization.assignSpeakers(to: trackWords, intervals: intervals).map { word in
+                            var word = word
+                            word.speaker = word.speaker.map { $0 + lastSpeaker }
+                            return word
+                        }
+                        if let largest = trackWords.compactMap(\.speaker).max() { lastSpeaker = largest }
+                        else { missingLabels = true }
+                    } catch {
+                        missingLabels = true
+                    }
+                    if index + 1 < tracks.count {
+                        DispatchQueue.main.async {
+                            AudioCapture.shared.recordingState.diarizationStage = nil
+                            OverlayPanelPresenter.showTranscribing()
+                        }
+                    }
+                }
+                if trackWords.isEmpty { unalignedText.append(transcript.text); missingLabels = missingLabels || diarize }
+                words.append(contentsOf: trackWords.map {
+                    var word = $0
+                    word.track = index
+                    return word
+                })
+            }
+            words.sort { $0.start < $1.start }
+            // Number participants in the order of their first word on the shared timeline.
+            var numbers: [Int: Int] = [:]
+            for index in words.indices {
+                guard let speaker = words[index].speaker else { continue }
+                let number = numbers[speaker] ?? numbers.count + 1
+                numbers[speaker] = number
+                words[index].speaker = number
+            }
+            let transcript = ([words.map(\.text).joined(separator: " ")] + unalignedText)
+                .filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let fm = FileManager.default
+            let audioDirectory = audioURL.deletingLastPathComponent()
+            try fm.createDirectory(at: audioDirectory, withIntermediateDirectories: true)
+            let trackArchive = audioDirectory.appendingPathComponent("\(id.uuidString).tracks", isDirectory: true)
+            do {
+                try fm.createDirectory(at: trackArchive, withIntermediateDirectories: false)
+                for track in tracks {
+                    try fm.copyItem(at: track, to: trackArchive.appendingPathComponent(track.lastPathComponent))
+                }
+                try fm.copyItem(at: mixedURL, to: audioURL)
+                if !words.isEmpty {
+                    let timing = TimingFilePayload(words: words, duration: recording.duration,
+                                                   schemaVersion: lastSpeaker > 0 ? 2 : nil)
+                    try JSONEncoder().encode(timing).write(to: timingsURL, options: .atomic)
+                }
+            } catch {
+                try? fm.removeItem(at: trackArchive)
+                try? fm.removeItem(at: audioURL)
+                try? fm.removeItem(at: timingsURL)
+                throw error
+            }
+            return (transcript, missingLabels)
+        }.value
+        let date = DateFormatter()
+        date.dateFormat = "dd.MM.yyyy, HH:mm"
+        let text = processed.0.isEmpty ? String(localized: "Речь не распознана. Аудио встречи сохранено.") : processed.0
+        history.insert(TranscriptionItem(id: id, date: date.string(from: Date()), text: TextFormatter.formatIntoParagraphs(text),
+                                         duration: String(localized: "\(Int(recording.duration.rounded())) сек"), isUnread: true), at: 0)
+        guard flushHistorySave() else { throw MeetingCaptureError.cannotWrite }
+        try? FileManager.default.removeItem(at: recording.directory)
+        NotificationCenter.default.post(name: NSNotification.Name("AutoSelectNote"), object: id)
+        return processed.1 || recording.incomplete
+    }
+
+    private func mixMeetingTracks(_ tracks: [URL], to url: URL) throws {
+        guard !tracks.isEmpty else { throw MeetingCaptureError.noAudio }
+        if tracks.count == 1 {
+            try FileManager.default.copyItem(at: tracks[0], to: url)
+            return
+        }
+        let inputs = try tracks.map { try AVAudioFile(forReading: $0) }
+        let format = inputs[0].processingFormat
+        let output = try AVAudioFile(forWriting: url, settings: format.settings)
+        let capacity: AVAudioFrameCount = 8_192
+        let buffers = inputs.compactMap { _ in AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) }
+        guard buffers.count == inputs.count,
+              let mixed = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
+              let samples = mixed.floatChannelData?[0] else { throw MeetingCaptureError.cannotWrite }
+        while true {
+            for (input, buffer) in zip(inputs, buffers) {
+                buffer.frameLength = 0
+                if input.framePosition < input.length { try input.read(into: buffer) }
+            }
+            let frames = buffers.map(\.frameLength).max() ?? 0
+            if frames == 0 { break }
+            samples.update(repeating: 0, count: Int(frames))
+            for buffer in buffers {
+                guard let source = buffer.floatChannelData?[0] else { continue }
+                for index in 0..<Int(buffer.frameLength) { samples[index] += source[index] }
+            }
+            for index in 0..<Int(frames) { samples[index] = max(-1, min(1, samples[index])) }
+            mixed.frameLength = frames
+            try output.write(from: mixed)
+        }
+    }
     
     @MainActor private(set) lazy var recordingState = RecordingState()
     @MainActor var isRecording: Bool { recordingState.phase == .recording }
@@ -583,13 +746,46 @@ class AudioCapture: NSObject, ObservableObject {
         }
         let media = urls.filter { Self.isMediaURL($0) }
         guard !media.isEmpty else { return }
+        let options = NSAlert()
+        options.messageText = String(localized: "Расшифровать файл")
+        let available = FileDiarization.isAvailable
+        options.informativeText = available
+            ? String(localized: "Разбивка по участникам подписывает, кто произнёс каждую реплику. При первой обработке Голосок может скачать модель. Ход работы виден в Островке.")
+            : String(localized: "Разделение по участникам доступно в macOS 15 и новее при наличии движка.")
+        if available {
+            options.addButton(withTitle: String(localized: "Расшифровать по участникам"))
+            options.accessoryView = Self.speakerCountPicker()
+        }
+        options.addButton(withTitle: String(localized: "Расшифровать без разделения"))
+        options.addButton(withTitle: String(localized: "Отмена")).keyEquivalent = "\u{1b}"
+        let choice = options.runModal()
+        guard choice == .alertFirstButtonReturn || (available && choice == .alertSecondButtonReturn),
+              !AppActivity.shared.terminating, recordingState.phase == .idle else { return }
         recordingState.phase = .processing
         queueFailures = []
-        processNextInQueue(media, index: 0)
+        queueDiarizationFailures = 0
+        let speakerCount = (options.accessoryView as? NSPopUpButton).flatMap(Self.selectedSpeakerCount)
+        processNextInQueue(media, index: 0, diarize: available && choice == .alertFirstButtonReturn,
+                           speakerCount: speakerCount)
     }
 
     @MainActor
-    private func processNextInQueue(_ urls: [URL], index: Int) {
+    static func speakerCountPicker() -> NSPopUpButton {
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 28), pullsDown: false)
+        picker.addItems(withTitles: [String(localized: "Число участников: автоматически"),
+                                     String(localized: "2 участника"), String(localized: "3 участника"),
+                                     String(localized: "4 участника")])
+        return picker
+    }
+
+    @MainActor
+    static func selectedSpeakerCount(_ picker: NSPopUpButton) -> Int? {
+        picker.indexOfSelectedItem == 0 ? nil : picker.indexOfSelectedItem + 1
+    }
+
+    @MainActor
+    private func processNextInQueue(_ urls: [URL], index: Int, diarize: Bool, speakerCount: Int?) {
+        recordingState.diarizationStage = nil
         guard index < urls.count else {
             recordingState.phase = .idle
             presentQueueResult(total: urls.count)
@@ -597,13 +793,18 @@ class AudioCapture: NSObject, ObservableObject {
         }
         let url = urls[index]
         let context = OverlayFileContext(name: url.lastPathComponent, index: index + 1, total: urls.count)
-        OverlayPanelPresenter.showProcessing(progress: Double(index) / Double(urls.count), file: context)
+        var preparing = context
+        preparing.isPreparingAudio = true
+        OverlayPanelPresenter.showProcessing(progress: Double(index) / Double(urls.count), file: preparing)
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
-            await self.processLongFileInChunks(fileURL: url, isFileImport: true, audioDurationSec: 0, fileContext: context) { failure in
+            await self.processLongFileInChunks(fileURL: url, isFileImport: true, audioDurationSec: 0,
+                                               fileContext: context, diarize: diarize,
+                                               speakerCount: speakerCount) { failure, diarizationFailed in
                 DispatchQueue.main.async {
                     if let failure { self.queueFailures.append((name: url.lastPathComponent, reason: failure)) }
-                    self.processNextInQueue(urls, index: index + 1)
+                    if diarizationFailed { self.queueDiarizationFailures += 1 }
+                    self.processNextInQueue(urls, index: index + 1, diarize: diarize, speakerCount: speakerCount)
                 }
             }
         }
@@ -613,6 +814,12 @@ class AudioCapture: NSObject, ObservableObject {
     /// предупреждение, и ошибка мигала секунду. Теперь итог показывается один раз и держится дольше.
     private func presentQueueResult(total: Int) {
         guard let first = queueFailures.first else {
+            if queueDiarizationFailures > 0 {
+                OverlayPanelPresenter.showWarning(
+                    message: String(localized: "Текст сохранён без разделения по участникам"),
+                    detail: String(localized: "Файлов без разметки: \(queueDiarizationFailures) из \(total)"))
+                return
+            }
             OverlayPanelPresenter.showSuccess(file: OverlayFileContext(name: "", index: total, total: total))
             SoundEffect.playSuccess()
             OverlayPanelPresenter.scheduleHide(after: OverlayTiming.fileSuccessHold)
@@ -643,15 +850,18 @@ class AudioCapture: NSObject, ObservableObject {
     private func processLongFileInChunks(fileURL: URL, isFileImport: Bool, audioDurationSec: Double,
                                          aiRequest: DictationAIRequest? = nil,
                                          fileContext: OverlayFileContext? = nil,
-                                         completion: ((String?) -> Void)? = nil) async {
+                                         diarize: Bool = false,
+                                         speakerCount: Int? = nil,
+                                         completion: ((String?, Bool) -> Void)? = nil) async {
         let processStartTime = Date()
-        let tempWavURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_file_full.wav")
+        let tempWavURL = FileManager.default.temporaryDirectory.appendingPathComponent("golosok-import-\(UUID().uuidString).wav")
         let sourceURL = isFileImport ? tempWavURL : fileURL
         
         /// `failure` — причина неудачи (только импорт файла); nil — успех.
-        func finish(failure: String? = nil) {
+        func finish(failure: String? = nil, diarizationFailed: Bool = false) {
+            if isFileImport { try? FileManager.default.removeItem(at: tempWavURL) }
             if let completion {
-                completion(failure)
+                completion(failure, diarizationFailed)
             } else {
                 DispatchQueue.main.async { self.recordingState.phase = .idle }
             }
@@ -698,6 +908,11 @@ class AudioCapture: NSObject, ObservableObject {
         if realAudioSecs >= 60.0 { durationFormatted = String(format: String(localized: "%.0f мин"), realAudioSecs / 60.0) }
         else { durationFormatted = String(format: String(localized: "%.0f сек"), realAudioSecs.rounded()) }
         
+        if let fileContext {
+            OverlayPanelPresenter.showProcessing(progress: Double(fileContext.index - 1) / Double(fileContext.total),
+                                                 file: fileContext)
+        }
+
         let activeModel = ModelStore.shared.model(named: ModelStore.shared.activeModelID)
         let isWhisper = activeModel.map { !$0.isBundled } ?? false
 
@@ -816,6 +1031,26 @@ class AudioCapture: NSObject, ObservableObject {
         }
         let finalText = outputText
         let aiWarning = aiFailure
+        var diarizationFailed = false
+        if diarize, !finalText.isEmpty {
+            diarizationFailed = true
+            if !accumulatedWords.isEmpty {
+                do {
+                    let intervals = try FileDiarization.intervals(
+                        for: sourceURL, duration: realAudioSecs, speakerCount: speakerCount,
+                        onStage: { stage in
+                            if let fileContext { Self.showDiarizationStage(stage, file: fileContext) }
+                        }, onDownload: OverlayPanelPresenter.updateModelDownload)
+                    let normalized = Self.normalizedWords(accumulatedWords, duration: realAudioSecs)
+                    accumulatedWords = FileDiarization.assignSpeakers(to: normalized, intervals: intervals)
+                    diarizationFailed = !accumulatedWords.contains { $0.speaker != nil }
+                } catch {
+                    AppLogger.shared.warn("Recognition", "Не удалось разделить участников")
+                }
+            }
+        }
+        let noteWords = accumulatedWords
+        let speakerWarning = diarizationFailed
         let processingTimeSecs = Date().timeIntervalSince(processStartTime)
         let calculatedSpeedup = max(1.0, realAudioSecs / max(0.1, processingTimeSecs))
         let noSpeechReason: String? = prettyFormattedText.isEmpty ? String(localized: "Речь не распознана") : nil
@@ -834,10 +1069,9 @@ class AudioCapture: NSObject, ObservableObject {
                                                 sourceText: aiRequest == nil ? nil : prettyFormattedText, aiPromptID: aiRequest?.template.id)
 
                 self.saveAudioForNote(id: newItem.id, sourceURL: sourceURL)
-                if !accumulatedWords.isEmpty && (aiRequest == nil || aiWarning != nil) {
-                    self.saveTimingsForNote(id: newItem.id, words: accumulatedWords, duration: realAudioSecs)
+                if !noteWords.isEmpty && (aiRequest == nil || aiWarning != nil) {
+                    self.saveTimingsForNote(id: newItem.id, words: noteWords, duration: realAudioSecs)
                 }
-                if isFileImport { try? FileManager.default.removeItem(at: sourceURL) }
                 self.history.insert(newItem, at: 0)
 
                 NotificationCenter.default.post(name: NSNotification.Name("AutoSelectNote"), object: newItem.id)
@@ -869,7 +1103,7 @@ class AudioCapture: NSObject, ObservableObject {
             }
 
             self.sendTelemetry(eventType: isFileImport ? "file_import" : "dictation", audioDurationSec: realAudioSecs, characterCount: rawText.count, speedup: calculatedSpeedup)
-            finish(failure: isFileImport ? noSpeechReason : nil)
+            finish(failure: isFileImport ? noSpeechReason : nil, diarizationFailed: speakerWarning)
         }
     }
     
@@ -1029,28 +1263,148 @@ class AudioCapture: NSObject, ObservableObject {
     
     private func saveTimingsForNote(id: UUID, words: [TimedWord], duration: Double) {
         guard let url = timingsFileURL(for: id),
-              let data = try? JSONEncoder().encode(TimingFilePayload(words: words, duration: duration)) else { return }
+              let data = try? JSONEncoder().encode(TimingFilePayload(
+                words: words, duration: duration, schemaVersion: words.contains { $0.speaker != nil } ? 2 : nil
+              )) else { return }
         try? data.write(to: url, options: .atomic)
         AppLogger.shared.info("Recognition", "Тайминги слов сохранены", details: "\(words.count) слов, длительность \(String(format: "%.1f с", duration))")
     }
     
-    func timings(for id: UUID) -> (words: [TimedWord], duration: Double)? {
+    func timings(for id: UUID) -> TimingFilePayload? {
         guard let result = readTimings(for: id) else { return nil }
         preloadAudio(for: id)
         return result
     }
 
-    private func readTimings(for id: UUID) -> (words: [TimedWord], duration: Double)? {
+    @MainActor
+    func diarizeSavedNote(_ id: UUID, speakerCount: Int? = nil) async throws -> TimingFilePayload? {
+        guard recordingState.phase == .idle, let audioURL = audioFileURL(for: id),
+              let timings = readTimings(for: id),
+              timings.schemaVersion == nil || timings.canRetrySpeakerSeparation,
+              let saveURL = timingsFileURL(for: id) else { return nil }
+        recordingState.phase = .processing
+        defer {
+            recordingState.diarizationStage = nil
+            recordingState.phase = .idle
+        }
+        let result = try await Task.detached(priority: .utility) {
+            let intervals = try FileDiarization.intervals(
+                for: audioURL, duration: timings.duration, speakerCount: speakerCount,
+                onStage: { stage in
+                    Self.showDiarizationStage(stage, file: OverlayFileContext(name: "", index: 1, total: 1))
+                }, onDownload: OverlayPanelPresenter.updateModelDownload)
+            let words = timings.words.map {
+                var word = $0
+                word.speaker = nil
+                return word
+            }
+            return FileDiarization.assignSpeakers(to: words, intervals: intervals)
+        }.value
+        let detectedCount = Set(result.compactMap(\.speaker)).count
+        let previousCount = Set(timings.words.compactMap(\.speaker)).count
+        let minimumCount = speakerCount ?? (timings.canRetrySpeakerSeparation ? max(2, previousCount) : 1)
+        guard detectedCount >= minimumCount,
+              history.contains(where: { $0.id == id }) else { return nil }
+        let labeled = TimingFilePayload(words: result, duration: timings.duration, schemaVersion: 2)
+        try JSONEncoder().encode(labeled).write(to: saveURL, options: .atomic)
+        return labeled
+    }
+
+    private func readTimings(for id: UUID) -> TimingFilePayload? {
         guard let url = timingsFileURL(for: id),
               let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(TimingFilePayload.self, from: data),
               !payload.words.isEmpty else { return nil }
-        return (Self.normalizedWords(payload.words, duration: payload.duration), payload.duration)
+        return TimingFilePayload(words: Self.normalizedWords(payload.words, duration: payload.duration),
+                                 duration: payload.duration, schemaVersion: payload.schemaVersion,
+                                 speakerNames: payload.speakerNames)
+    }
+
+    @MainActor
+    func renameSpeaker(in id: UUID, number: Int, name: String) throws -> TimingFilePayload? {
+        guard let url = timingsFileURL(for: id), var timings = readTimings(for: id),
+              timings.words.contains(where: { $0.speaker == number }) else { return nil }
+        var names = timings.speakerNames ?? [:]
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        names[number] = trimmed.isEmpty ? nil : trimmed
+        timings.speakerNames = names
+        try JSONEncoder().encode(timings).write(to: url, options: .atomic)
+        return timings
+    }
+
+    @MainActor
+    func assignSpeaker(in id: UUID, wordIndices: [Int], to speaker: Int?) throws -> TimingFilePayload? {
+        guard let url = timingsFileURL(for: id), let timings = readTimings(for: id),
+              timings.schemaVersion == 2, !wordIndices.isEmpty,
+              wordIndices.allSatisfy({ timings.words.indices.contains($0) }) else { return nil }
+        var words = timings.words
+        for index in wordIndices { words[index].speaker = speaker }
+        let updated = TimingFilePayload(words: words, duration: timings.duration,
+                                        schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
+        try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+        return updated
+    }
+
+    @MainActor
+    func mergeSpeakerTurn(in id: UUID, wordIndices: [Int], into targetIndices: [Int]) throws -> TimingFilePayload? {
+        guard let url = timingsFileURL(for: id), let timings = readTimings(for: id),
+              let source = wordIndices.first, let target = targetIndices.first,
+              (wordIndices + targetIndices).allSatisfy({ timings.words.indices.contains($0) }),
+              let speaker = timings.words[target].speaker,
+              timings.words[source].track == timings.words[target].track else { return nil }
+        var words = timings.words
+        let group = words[target].turnGroup ?? UUID()
+        for index in targetIndices { words[index].turnGroup = group }
+        for index in wordIndices {
+            words[index].speaker = speaker
+            words[index].turnGroup = group
+        }
+        let updated = TimingFilePayload(words: words, duration: timings.duration,
+                                        schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
+        try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+        return updated
+    }
+
+    @MainActor
+    func editSpeakerTurn(in id: UUID, wordIndices: [Int], text: String) throws -> TimingFilePayload? {
+        guard let url = timingsFileURL(for: id), var timings = readTimings(for: id),
+              timings.schemaVersion == 2, let first = wordIndices.first,
+              wordIndices == wordIndices.sorted(), Set(wordIndices).count == wordIndices.count,
+              wordIndices.allSatisfy({ timings.words.indices.contains($0) }),
+              let item = history.first(where: { $0.id == id }) else { return nil }
+        let originals = wordIndices.map { timings.words[$0] }
+        guard originals.allSatisfy({ $0.track == originals[0].track }) else { return nil }
+        let oldText = originals.map(\.text).joined(separator: " ")
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let start = originals.map(\.start).min() ?? 0
+        let end = originals.map(\.end).max() ?? start
+        let seed = tokens.map { TimedWord(text: $0, start: start, end: end) }
+        let replacement = Self.interpolateTimings(seed, from: start, to: end).map { word in
+            TimedWord(text: word.text, start: word.start, end: word.end,
+                      speaker: originals[0].speaker, track: originals[0].track,
+                      turnGroup: originals[0].turnGroup)
+        }
+        let removed = Set(wordIndices)
+        var updated: [TimedWord] = []
+        for index in timings.words.indices {
+            if index == first { updated.append(contentsOf: replacement) }
+            if !removed.contains(index) { updated.append(timings.words[index]) }
+        }
+        updated.sort { $0.start < $1.start }
+        timings = TimingFilePayload(words: updated, duration: timings.duration,
+                                    schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
+        try JSONEncoder().encode(timings).write(to: url, options: .atomic)
+        if let range = item.text.range(of: oldText) {
+            replaceNoteText(id: id, text: item.text.replacingCharacters(in: range, with: tokens.joined(separator: " ")))
+        }
+        return timings
     }
 
     static func normalizedWords(_ words: [TimedWord], duration: Double) -> [TimedWord] {
         guard let last = words.last, last.end > duration * 100 else { return words }
-        return words.map { TimedWord(text: $0.text, start: $0.start / 1000, end: $0.end / 1000) }
+        return words.map {
+            TimedWord(text: $0.text, start: $0.start / 1000, end: $0.end / 1000, speaker: $0.speaker, track: $0.track)
+        }
     }
 
     private func preloadAudio(for id: UUID) {
@@ -1665,14 +2019,19 @@ class AudioCapture: NSObject, ObservableObject {
     }
 
     /// Дописать на диск немедленно (вызывается при выходе из приложения).
-    func flushHistorySave() {
-        guard let url = historyStoreURL() else { return }
+    @discardableResult
+    func flushHistorySave() -> Bool {
+        guard let url = historyStoreURL() else { return false }
         pendingHistorySave?.cancel()
         pendingHistorySave = nil
         let snapshot = history
-        historySaveQueue.sync {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? data.write(to: url, options: .atomic)
+        return historySaveQueue.sync {
+            do {
+                try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+                return true
+            } catch {
+                return false
+            }
         }
     }
     
@@ -1709,6 +2068,8 @@ class AudioCapture: NSObject, ObservableObject {
         if FileManager.default.fileExists(atPath: fileURL.path) { try? FileManager.default.removeItem(at: fileURL) }
         let segURL = appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).segments.json")
         if FileManager.default.fileExists(atPath: segURL.path) { try? FileManager.default.removeItem(at: segURL) }
+        let tracksURL = appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).tracks")
+        if FileManager.default.fileExists(atPath: tracksURL.path) { try? FileManager.default.removeItem(at: tracksURL) }
     }
 }
 

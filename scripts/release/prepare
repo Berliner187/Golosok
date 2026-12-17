@@ -47,6 +47,10 @@ for tool in ffmpeg transcribe-cli whisper-cli; do
     [[ -x "$executable" ]] || fail "Missing $tool"
     otool -arch arm64 -l "$executable" | awk '$1 == "minos" { ok = ($2 + 0 <= 14) } END { exit !ok }' || fail "$tool requires a newer system"
 done
+helper="$app/Contents/Helpers/GolosokDiarizationProbe"
+[[ -x "$helper" ]] || fail "Missing GolosokDiarizationProbe"
+otool -arch arm64 -l "$helper" | awk '$1 == "minos" { ok = ($2 + 0 <= 14) } END { exit !ok }' || fail "GolosokDiarizationProbe requires a newer system"
+codesign --verify --strict "$helper"
 
 # Refuse to replace a published build with a different binary.
 previous="${GOLOSOK_PREVIOUS_FEED:-$root/../golos/core/appcast.xml}"

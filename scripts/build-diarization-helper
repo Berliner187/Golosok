@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ -n "${GOLOSOK_DIARIZATION_HELPER:-}" ]]; then
+    helper="$GOLOSOK_DIARIZATION_HELPER"
+else
+    package="$SRCROOT/Packages/GolosokDiarization"
+    scratch="$BUILD_DIR/GolosokDiarization"
+    # Keep the worker optimized for Core ML preprocessing even in a Debug app.
+    swift=(/usr/bin/xcrun swift build --package-path "$package" --scratch-path "$scratch"
+        --configuration release --arch arm64)
+    "${swift[@]}" --product GolosokDiarizationProbe
+    helper="$("${swift[@]}" --show-bin-path)/GolosokDiarizationProbe"
+fi
+
+destination="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/GolosokDiarizationProbe"
+mkdir -p "$(dirname "$destination")"
+install -m 755 "$helper" "$destination"
+if [[ "${CODE_SIGNING_ALLOWED:-NO}" == YES ]]; then
+    /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$destination"
+fi
