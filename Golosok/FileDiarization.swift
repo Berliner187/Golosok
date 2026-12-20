@@ -264,9 +264,9 @@ enum FileDiarization {
             for position in track.indices.dropFirst() {
                 let previous = words[track[position - 1]]
                 let next = words[track[position]]
-                let joined = next.turnGroup != nil && next.turnGroup == previous.turnGroup
-                if next.speaker != previous.speaker || (!joined && next.start - previous.end > 1.2)
-                    || position - start >= 80 {
+                let automaticBreak = next.turnGroup == nil &&
+                    (next.start - previous.end > 1.2 || position - start >= 80)
+                if next.speaker != previous.speaker || next.turnGroup != previous.turnGroup || automaticBreak {
                     turns.append(Array(track[start..<position]))
                     start = position
                 }
@@ -276,7 +276,7 @@ enum FileDiarization {
         }.sorted {
             let left = words[$0[0]]
             let right = words[$1[0]]
-            return (left.start, left.track ?? -1) < (right.start, right.track ?? -1)
+            return (left.start, left.track ?? -1, $0[0]) < (right.start, right.track ?? -1, $1[0])
         }
     }
 

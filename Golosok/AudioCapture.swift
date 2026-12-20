@@ -62,15 +62,23 @@ final class AudioPreferencesStore: ObservableObject {
     }
 }
 
-struct TranscriptionItem: Identifiable, Codable, Hashable {
+struct TranscriptionItem: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
     let date: String
-    let text: String
+    var text: String
     let duration: String
     var speedup: Double?
     var isUnread: Bool? = false
     var sourceText: String? = nil
     var aiPromptID: String? = nil
+    var createdAt: Date?
+    var modifiedAt: Date?
+    var restoredAt: Date?
+    var deletedAt: Date?
+    var tagIDs: [UUID]?
+    var keepForever: Bool?
+    var revision: Int?
+    var independentText: Bool?
     
     var formattedSpeedup: String {
         if let s = speedup, s > 0 { return String(format: "x%.0f", s) }
@@ -85,6 +93,7 @@ struct TimedWord: Codable, Hashable, Sendable {
     var speaker: Int? = nil
     var track: Int? = nil
     var turnGroup: UUID? = nil
+    var wordID: UUID? = nil
 }
 
 struct TimingFilePayload: Codable, Sendable {
@@ -247,25 +256,23 @@ class AudioCapture: NSObject, ObservableObject {
                     try fm.copyItem(at: track, to: trackArchive.appendingPathComponent(track.lastPathComponent))
                 }
                 try fm.copyItem(at: mixedURL, to: audioURL)
-                if !words.isEmpty {
-                    let timing = TimingFilePayload(words: words, duration: recording.duration,
-                                                   schemaVersion: lastSpeaker > 0 ? 2 : nil)
-                    try JSONEncoder().encode(timing).write(to: timingsURL, options: .atomic)
-                }
             } catch {
                 try? fm.removeItem(at: trackArchive)
                 try? fm.removeItem(at: audioURL)
                 try? fm.removeItem(at: timingsURL)
                 throw error
             }
-            return (transcript, missingLabels)
+            let timing = words.isEmpty ? nil : TimingFilePayload(words: words, duration: recording.duration,
+                                                                  schemaVersion: lastSpeaker > 0 ? 2 : nil)
+            return (transcript, missingLabels, timing)
         }.value
+        initialTimings[id] = processed.2
         let date = DateFormatter()
         date.dateFormat = "dd.MM.yyyy, HH:mm"
         let text = processed.0.isEmpty ? String(localized: "Речь не распознана. Аудио встречи сохранено.") : processed.0
         history.insert(TranscriptionItem(id: id, date: date.string(from: Date()), text: TextFormatter.formatIntoParagraphs(text),
-                                         duration: String(localized: "\(Int(recording.duration.rounded())) сек"), isUnread: true), at: 0)
-        guard flushHistorySave() else { throw MeetingCaptureError.cannotWrite }
+                                         duration: String(localized: "\(Int(recording.duration.rounded())) сек"), isUnread: true, createdAt: .now), at: 0)
+        guard await flushHistorySave() else { throw MeetingCaptureError.cannotWrite }
         try? FileManager.default.removeItem(at: recording.directory)
         NotificationCenter.default.post(name: NSNotification.Name("AutoSelectNote"), object: id)
         return processed.1 || recording.incomplete
@@ -359,7 +366,23 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
-    private var isLoadingHistory = false
+    var isLoadingHistory = false
+    @Published var library = LibraryIndex()
+    @Published var libraryError: String?
+    @Published var libraryNotice: String?
+    var libraryReadOnly = false
+    var openNoteID: UUID?
+    var busyNoteIDs = Set<UUID>()
+    var processingNoteIDs = Set<UUID>()
+    let libraryWriter = LibraryWriter()
+    var libraryGeneration = 0
+    var savedGeneration = 0
+    var pendingHistorySave: Task<Void, Never>?
+    var writerTask: Task<Bool, Never>?
+    var pendingTimings: [UUID: TimingFilePayload] = [:]
+    var initialTimings: [UUID: TimingFilePayload] = [:]
+    var pendingCleanup = false
+    var rotationScheduled = false
     
     private let tempAudioURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_record.wav")
     
@@ -1066,7 +1089,7 @@ class AudioCapture: NSObject, ObservableObject {
                 let dateStr = formatter.string(from: Date())
 
                 let newItem = TranscriptionItem(id: UUID(), date: dateStr, text: finalText, duration: durationFormatted, speedup: calculatedSpeedup, isUnread: true,
-                                                sourceText: aiRequest == nil ? nil : prettyFormattedText, aiPromptID: aiRequest?.template.id)
+                                                sourceText: aiRequest == nil ? nil : prettyFormattedText, aiPromptID: aiRequest?.template.id, createdAt: .now, independentText: aiRequest != nil)
 
                 self.saveAudioForNote(id: newItem.id, sourceURL: sourceURL)
                 if !noteWords.isEmpty && (aiRequest == nil || aiWarning != nil) {
@@ -1118,13 +1141,18 @@ class AudioCapture: NSObject, ObservableObject {
         let item = history[idx]
         let current = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let newText = current.isEmpty ? text : current + "\n\n----------------\n\n" + text
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: newText, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
+        replaceNoteText(id: id, text: newText)
     }
 
     func replaceNoteText(id: UUID, text: String) {
         guard let idx = history.firstIndex(where: { $0.id == id }) else { return }
         let item = history[idx]
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: text, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
+        guard item.text != text else { return }
+        var updated = item
+        updated.text = text
+        updated.independentText = true
+        updated.registerEdit()
+        history[idx] = updated
     }
 
     func replaceRangeInNote(id: UUID, range: NSRange, newText: String) {
@@ -1133,7 +1161,7 @@ class AudioCapture: NSObject, ObservableObject {
         let nsText = item.text as NSString
         guard range.location != NSNotFound, range.location + range.length <= nsText.length else { return }
         let result = nsText.replacingCharacters(in: range, with: newText)
-        history[idx] = TranscriptionItem(id: item.id, date: item.date, text: result, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
+        replaceNoteText(id: id, text: result)
     }
 
     @discardableResult
@@ -1141,7 +1169,7 @@ class AudioCapture: NSObject, ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "dd.MM.yyyy, HH:mm"
         let dateStr = formatter.string(from: Date())
-        let item = TranscriptionItem(id: UUID(), date: dateStr, text: text, duration: "—", speedup: nil, isUnread: false)
+        let item = TranscriptionItem(id: UUID(), date: dateStr, text: text, duration: "—", speedup: nil, isUnread: false, createdAt: .now)
         history.insert(item, at: 0)
         return item.id
     }
@@ -1243,8 +1271,7 @@ class AudioCapture: NSObject, ObservableObject {
     
     private func saveAudioForNote(id: UUID, sourceURL: URL) {
         let fm = FileManager.default
-        guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let audioDir = appSupport.appendingPathComponent("Golosok/Audio", isDirectory: true)
+        let audioDir = LibraryWriter.root.appendingPathComponent("Audio", isDirectory: true)
         try? fm.createDirectory(at: audioDir, withIntermediateDirectories: true)
         let destURL = audioDir.appendingPathComponent("\(id.uuidString).wav")
         if fm.fileExists(atPath: destURL.path) { try? fm.removeItem(at: destURL) }
@@ -1252,24 +1279,24 @@ class AudioCapture: NSObject, ObservableObject {
     }
     
     private func audioFileURL(for id: UUID) -> URL? {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        return appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).wav")
+        return LibraryWriter.root.appendingPathComponent("Audio/\(id.uuidString).wav")
     }
     
     private func timingsFileURL(for id: UUID) -> URL? {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        return appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).segments.json")
+        return LibraryWriter.root.appendingPathComponent("Audio/\(id.uuidString).segments.json")
     }
     
     private func saveTimingsForNote(id: UUID, words: [TimedWord], duration: Double) {
-        guard let url = timingsFileURL(for: id),
-              let data = try? JSONEncoder().encode(TimingFilePayload(
-                words: words, duration: duration, schemaVersion: words.contains { $0.speaker != nil } ? 2 : nil
-              )) else { return }
-        try? data.write(to: url, options: .atomic)
-        AppLogger.shared.info("Recognition", "Тайминги слов сохранены", details: "\(words.count) слов, длительность \(String(format: "%.1f с", duration))")
+        initialTimings[id] = TimingFilePayload(words: words, duration: duration,
+                                               schemaVersion: words.contains { $0.speaker != nil } ? 2 : nil)
     }
     
+    func hasTimingFile(for id: UUID) -> Bool {
+        if initialTimings[id] != nil { return true }
+        guard let url = timingsFileURL(for: id) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     func timings(for id: UUID) -> TimingFilePayload? {
         guard let result = readTimings(for: id) else { return nil }
         preloadAudio(for: id)
@@ -1281,7 +1308,9 @@ class AudioCapture: NSObject, ObservableObject {
         guard recordingState.phase == .idle, let audioURL = audioFileURL(for: id),
               let timings = readTimings(for: id),
               timings.schemaVersion == nil || timings.canRetrySpeakerSeparation,
-              let saveURL = timingsFileURL(for: id) else { return nil }
+              let item = history.first(where: { $0.id == id }) else { return nil }
+        processingNoteIDs.insert(id)
+        defer { processingNoteIDs.remove(id) }
         recordingState.phase = .processing
         defer {
             recordingState.diarizationStage = nil
@@ -1296,6 +1325,7 @@ class AudioCapture: NSObject, ObservableObject {
             let words = timings.words.map {
                 var word = $0
                 word.speaker = nil
+                word.turnGroup = nil
                 return word
             }
             return FileDiarization.assignSpeakers(to: words, intervals: intervals)
@@ -1306,11 +1336,13 @@ class AudioCapture: NSObject, ObservableObject {
         guard detectedCount >= minimumCount,
               history.contains(where: { $0.id == id }) else { return nil }
         let labeled = TimingFilePayload(words: result, duration: timings.duration, schemaVersion: 2)
-        try JSONEncoder().encode(labeled).write(to: saveURL, options: .atomic)
+        _ = try await commitTranscript(id: id, timings: labeled, text: nil, expectedRevision: item.revision,
+                                       independent: item.independentText == true || item.sourceText != nil)
         return labeled
     }
 
     private func readTimings(for id: UUID) -> TimingFilePayload? {
+        if let initial = initialTimings[id] { return initial }
         guard let url = timingsFileURL(for: id),
               let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(TimingFilePayload.self, from: data),
@@ -1320,90 +1352,11 @@ class AudioCapture: NSObject, ObservableObject {
                                  speakerNames: payload.speakerNames)
     }
 
-    @MainActor
-    func renameSpeaker(in id: UUID, number: Int, name: String) throws -> TimingFilePayload? {
-        guard let url = timingsFileURL(for: id), var timings = readTimings(for: id),
-              timings.words.contains(where: { $0.speaker == number }) else { return nil }
-        var names = timings.speakerNames ?? [:]
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        names[number] = trimmed.isEmpty ? nil : trimmed
-        timings.speakerNames = names
-        try JSONEncoder().encode(timings).write(to: url, options: .atomic)
-        return timings
-    }
-
-    @MainActor
-    func assignSpeaker(in id: UUID, wordIndices: [Int], to speaker: Int?) throws -> TimingFilePayload? {
-        guard let url = timingsFileURL(for: id), let timings = readTimings(for: id),
-              timings.schemaVersion == 2, !wordIndices.isEmpty,
-              wordIndices.allSatisfy({ timings.words.indices.contains($0) }) else { return nil }
-        var words = timings.words
-        for index in wordIndices { words[index].speaker = speaker }
-        let updated = TimingFilePayload(words: words, duration: timings.duration,
-                                        schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
-        try JSONEncoder().encode(updated).write(to: url, options: .atomic)
-        return updated
-    }
-
-    @MainActor
-    func mergeSpeakerTurn(in id: UUID, wordIndices: [Int], into targetIndices: [Int]) throws -> TimingFilePayload? {
-        guard let url = timingsFileURL(for: id), let timings = readTimings(for: id),
-              let source = wordIndices.first, let target = targetIndices.first,
-              (wordIndices + targetIndices).allSatisfy({ timings.words.indices.contains($0) }),
-              let speaker = timings.words[target].speaker,
-              timings.words[source].track == timings.words[target].track else { return nil }
-        var words = timings.words
-        let group = words[target].turnGroup ?? UUID()
-        for index in targetIndices { words[index].turnGroup = group }
-        for index in wordIndices {
-            words[index].speaker = speaker
-            words[index].turnGroup = group
-        }
-        let updated = TimingFilePayload(words: words, duration: timings.duration,
-                                        schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
-        try JSONEncoder().encode(updated).write(to: url, options: .atomic)
-        return updated
-    }
-
-    @MainActor
-    func editSpeakerTurn(in id: UUID, wordIndices: [Int], text: String) throws -> TimingFilePayload? {
-        guard let url = timingsFileURL(for: id), var timings = readTimings(for: id),
-              timings.schemaVersion == 2, let first = wordIndices.first,
-              wordIndices == wordIndices.sorted(), Set(wordIndices).count == wordIndices.count,
-              wordIndices.allSatisfy({ timings.words.indices.contains($0) }),
-              let item = history.first(where: { $0.id == id }) else { return nil }
-        let originals = wordIndices.map { timings.words[$0] }
-        guard originals.allSatisfy({ $0.track == originals[0].track }) else { return nil }
-        let oldText = originals.map(\.text).joined(separator: " ")
-        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        let start = originals.map(\.start).min() ?? 0
-        let end = originals.map(\.end).max() ?? start
-        let seed = tokens.map { TimedWord(text: $0, start: start, end: end) }
-        let replacement = Self.interpolateTimings(seed, from: start, to: end).map { word in
-            TimedWord(text: word.text, start: word.start, end: word.end,
-                      speaker: originals[0].speaker, track: originals[0].track,
-                      turnGroup: originals[0].turnGroup)
-        }
-        let removed = Set(wordIndices)
-        var updated: [TimedWord] = []
-        for index in timings.words.indices {
-            if index == first { updated.append(contentsOf: replacement) }
-            if !removed.contains(index) { updated.append(timings.words[index]) }
-        }
-        updated.sort { $0.start < $1.start }
-        timings = TimingFilePayload(words: updated, duration: timings.duration,
-                                    schemaVersion: timings.schemaVersion, speakerNames: timings.speakerNames)
-        try JSONEncoder().encode(timings).write(to: url, options: .atomic)
-        if let range = item.text.range(of: oldText) {
-            replaceNoteText(id: id, text: item.text.replacingCharacters(in: range, with: tokens.joined(separator: " ")))
-        }
-        return timings
-    }
-
     static func normalizedWords(_ words: [TimedWord], duration: Double) -> [TimedWord] {
         guard let last = words.last, last.end > duration * 100 else { return words }
-        return words.map {
-            TimedWord(text: $0.text, start: $0.start / 1000, end: $0.end / 1000, speaker: $0.speaker, track: $0.track)
+        return words.map { word in
+            TimedWord(text: word.text, start: word.start / 1000, end: word.end / 1000,
+                      speaker: word.speaker, track: word.track, turnGroup: word.turnGroup, wordID: word.wordID)
         }
     }
 
@@ -1459,6 +1412,7 @@ class AudioCapture: NSObject, ObservableObject {
         audioPlayer?.stop()
         playingItemId = nil
         preloadedPlayerId = nil
+        audioPlayer = nil
         playheadTime = 0
         isPlayerPlaying = false
         stopPlaybackTimer()
@@ -1492,14 +1446,12 @@ class AudioCapture: NSObject, ObservableObject {
     }
     
     func hasAudioFile(for item: TranscriptionItem) -> Bool {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return false }
-        let fileURL = appSupport.appendingPathComponent("Golosok/Audio/\(item.id.uuidString).wav")
+        let fileURL = LibraryWriter.root.appendingPathComponent("Audio/\(item.id.uuidString).wav")
         return FileManager.default.fileExists(atPath: fileURL.path)
     }
     
     func toggleAudioPlayback(for item: TranscriptionItem) {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let fileURL = appSupport.appendingPathComponent("Golosok/Audio/\(item.id.uuidString).wav")
+        let fileURL = LibraryWriter.root.appendingPathComponent("Audio/\(item.id.uuidString).wav")
         if playingItemId == item.id { audioPlayer?.stop(); playingItemId = nil; isPlayerPlaying = false; return }
         do { audioPlayer = try AVAudioPlayer(contentsOf: fileURL); audioPlayer?.play(); playingItemId = item.id; isPlayerPlaying = true } catch {}
     }
@@ -1958,6 +1910,8 @@ class AudioCapture: NSObject, ObservableObject {
 
     // ЭКСПОРТ В ВАЛИДНЫЙ UTF-8 С BOM ДЛЯ MS EXCEL / NUMBERS
     func exportTranscription(_ item: TranscriptionItem, format: String) {
+        let reserved = processingNoteIDs.insert(item.id).inserted
+        defer { if reserved { processingNoteIDs.remove(item.id) } }
         let panel = NSSavePanel()
         panel.title = "Сохранить транскрипцию"
         panel.nameFieldStringValue = "Заметка_\(item.date.replacingOccurrences(of: ":", with: "-")).\(format)"
@@ -1987,90 +1941,6 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
     
-    func deleteItem(at index: Int) {
-        let item = history[index]
-        history.remove(at: index)
-        deleteAudioFile(for: item.id)
-    }
-    func clearAllHistory() {
-        history.forEach { deleteAudioFile(for: $0.id) }
-        history.removeAll()
-    }
-    private func historyStoreURL() -> URL? {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let dir = appSupport.appendingPathComponent("Golosok", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("history.json")
-    }
-    
-    private let historySaveQueue = DispatchQueue(label: "com.golosok.history.save", qos: .utility)
-    private var pendingHistorySave: DispatchWorkItem?
-
-    private func saveHistory() {
-        guard let url = historyStoreURL() else { return }
-        let snapshot = history   // копия по значению, дёшево
-        pendingHistorySave?.cancel()
-        let work = DispatchWorkItem {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? data.write(to: url, options: .atomic)
-        }
-        pendingHistorySave = work
-        historySaveQueue.asyncAfter(deadline: .now() + 0.4, execute: work)
-    }
-
-    /// Дописать на диск немедленно (вызывается при выходе из приложения).
-    @discardableResult
-    func flushHistorySave() -> Bool {
-        guard let url = historyStoreURL() else { return false }
-        pendingHistorySave?.cancel()
-        pendingHistorySave = nil
-        let snapshot = history
-        return historySaveQueue.sync {
-            do {
-                try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
-                return true
-            } catch {
-                return false
-            }
-        }
-    }
-    
-    private func loadHistory() {
-        guard let url = historyStoreURL() else { return }
-        var items: [TranscriptionItem] = []
-        var needsSave = false
-        if !FileManager.default.fileExists(atPath: url.path),
-           let udData = UserDefaults.standard.data(forKey: "transcription_history"),
-           let dec = try? JSONDecoder().decode([TranscriptionItem].self, from: udData) {
-            items = dec
-            UserDefaults.standard.removeObject(forKey: "transcription_history")
-            needsSave = true
-        } else if let data = try? Data(contentsOf: url),
-                  let dec = try? JSONDecoder().decode([TranscriptionItem].self, from: data) {
-            items = dec
-        }
-        isLoadingHistory = true
-        defer { isLoadingHistory = false }
-        self.history = items.map { item in
-            if !item.text.contains("\n\n") && item.text.count > 120 {
-                needsSave = true
-                let pretty = TextFormatter.formatIntoParagraphs(item.text)
-                return TranscriptionItem(id: item.id, date: item.date, text: pretty, duration: item.duration, speedup: item.speedup, isUnread: item.isUnread, sourceText: item.sourceText, aiPromptID: item.aiPromptID)
-            }
-            return item
-        }
-        if needsSave { saveHistory() }
-    }
-
-    private func deleteAudioFile(for id: UUID) {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let fileURL = appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).wav")
-        if FileManager.default.fileExists(atPath: fileURL.path) { try? FileManager.default.removeItem(at: fileURL) }
-        let segURL = appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).segments.json")
-        if FileManager.default.fileExists(atPath: segURL.path) { try? FileManager.default.removeItem(at: segURL) }
-        let tracksURL = appSupport.appendingPathComponent("Golosok/Audio/\(id.uuidString).tracks")
-        if FileManager.default.fileExists(atPath: tracksURL.path) { try? FileManager.default.removeItem(at: tracksURL) }
-    }
 }
 
 extension AudioCapture: AVCaptureAudioDataOutputSampleBufferDelegate {

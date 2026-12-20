@@ -2,117 +2,167 @@ import SwiftUI
 import AppKit
 
 struct SpeakerTranscriptView: View {
-    @State private var editingStart: Int?
-    @State private var draftText = ""
-    let words: [TimedWord]
-    let names: [Int: String]
-    var onRename: ((Int) -> Void)?
-    var onEditTurn: (([Int], String) -> Void)?
-    var onAssignSpeaker: (([Int], Int) -> Void)?
-    var onMergeTurn: (([Int], [Int]) -> Void)?
-    var highlightedWordIndex: Int?
+    let session: TranscriptSession
+    let highlightedWordIndex: Int?
+    let writable: Bool
     let onSeek: (Double) -> Void
-
-    private var turns: [[Int]] {
-        FileDiarization.turnWordIndices(in: words)
-    }
+    @FocusState private var focused: UUID?
+    @State private var hovered: UUID?
+    @State private var renameTarget: TranscriptTurn?
+    @State private var name = ""
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 6) {
-            Text("Реплики из исходной расшифровки")
-                .font(.footnote)
-                .foregroundStyle(Color.uiMidGray)
-                .padding(.bottom, 8)
-            ForEach(Array(turns.enumerated()), id: \.offset) { position, indices in
-                if let firstIndex = indices.first {
-                    let first = words[firstIndex]
-                    HStack(alignment: .top, spacing: 12) {
-                        speakerMarker(for: first.speaker)
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                speakerName(for: first.speaker)
-                                Spacer(minLength: 8)
-                                turnMenu(indices: indices, position: position)
-                                playbackButton(at: first.start)
-                            }
-                            if editingStart == firstIndex {
-                                TextEditor(text: $draftText)
-                                    .font(.system(size: NoteTypography.fontSize))
-                                    .foregroundStyle(Color.uiInk)
-                                    .frame(height: max(90, CGFloat(draftText.count / 45 + 2) * 26))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.uiHairline))
-                                HStack {
-                                    Button("Отмена") { editingStart = nil }
-                                    Button("Сохранить") {
-                                        onEditTurn?(indices, draftText)
-                                        editingStart = nil
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(Color.uiInk)
-                                }
-                            } else {
-                                Text(highlightedText(for: indices))
-                                    .font(.system(size: NoteTypography.fontSize))
-                                    .foregroundStyle(Color.uiInk)
-                                    .lineSpacing(4)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background {
-                        if first.speaker?.isMultiple(of: 2) == true {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.uiInk.opacity(0.045))
-                        }
-                    }
+            if let document = session.document {
+                Text(document.linkedText == nil ? "Исправления изменят только стенограмму" : "Реплики из исходной расшифровки")
+                    .font(.footnote)
+                    .foregroundStyle(Color.uiMidGray)
+                ForEach(Array(document.turns.enumerated()), id: \.element.id) { position, turn in
+                    row(turn, position: position, document: document)
                 }
             }
+        }
+        .onChange(of: session.focusID) { _, id in if session.editingID == nil { focused = id } }
+        .onChange(of: session.editingID) { old, id in if id == nil { focused = old } }
+        .alert("Переименовать участника", isPresented: Binding(
+            get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } }
+        ), presenting: renameTarget) { turn in
+            TextField("Имя", text: $name)
+            Button("Отмена", role: .cancel) {}
+            Button("Готово") {
+                if let number = turn.speaker {
+                    Task { await session.rename(turn.id, speaker: number, name: name) }
+                }
+            }
+        }
+    }
+
+    private func row(_ turn: TranscriptTurn, position: Int, document: TranscriptDocument) -> some View {
+        let label = document.name(turn.speaker)
+        let previous = position > 0 ? document.turns[position - 1] : nil
+        let next = position + 1 < document.turns.count ? document.turns[position + 1] : nil
+        let active = hovered == turn.id || focused == turn.id
+        return HStack(alignment: .top, spacing: 12) {
+            speakerMarker(for: turn.speaker)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if writable && active && session.editingID != turn.id {
+                        Button { Task { await session.begin(turn.id) } } label: {
+                            Image(systemName: "pencil")
+                        }.help("Исправить текст").accessibilityLabel("Исправить текст")
+                    }
+                    Spacer(minLength: 4)
+                    if writable {
+                        Menu { turnMenu(turn, previous: previous, next: next, document: document) } label: {
+                            Image(systemName: "ellipsis").frame(width: 24, height: 24)
+                        }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .help("Править реплику")
+                        .accessibilityLabel("Править реплику · \(label) · \(timeLabel(turn.start))")
+                    }
+                    playbackButton(at: turn.start)
+                }
+                if session.editingID == turn.id {
+                    TranscriptField(session: session, previous: previous?.id, next: next?.id)
+                } else {
+                    Text(highlightedText(for: turn.indices, words: document.timings.words))
+                        .font(.system(size: NoteTypography.fontSize))
+                        .foregroundStyle(Color.uiInk)
+                        .lineSpacing(4).textSelection(.enabled)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if turn.speaker?.isMultiple(of: 2) == true {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.uiInk.opacity(0.045))
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if writable, active, let previous, previous.track == turn.track,
+               previous.speaker != nil || turn.speaker != nil {
+                joinButton(previous, turn, document: document)
+                    .buttonStyle(.bordered).controlSize(.mini).offset(x: 10, y: -10)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hovered = turn.id } else if hovered == turn.id { hovered = nil }
+        }
+        .focusable(writable && session.editingID != turn.id)
+        .focused($focused, equals: turn.id)
+        .onKeyPress(.return) {
+            guard writable, focused == turn.id else { return .ignored }
+            Task { await session.begin(turn.id) }
+            return .handled
+        }
+        .contextMenu {
+            Button("Скопировать как диалог") { session.copyDialogue() }
+            if writable { turnMenu(turn, previous: previous, next: next, document: document) }
         }
     }
 
     @ViewBuilder
-    private func turnMenu(indices: [Int], position: Int) -> some View {
-        if onEditTurn != nil || onAssignSpeaker != nil {
+    private func joinButton(_ upper: TranscriptTurn, _ lower: TranscriptTurn, document: TranscriptDocument) -> some View {
+        if upper.speaker != lower.speaker, upper.speaker != nil, lower.speaker != nil {
             Menu {
-                if onEditTurn != nil {
-                    Button("Исправить текст…") {
-                        draftText = indices.map { words[$0].text }.joined(separator: " ")
-                        editingStart = indices.first
-                    }
-                }
-                if let onAssignSpeaker {
-                    let previous = position > 0 ? turns[position - 1] : nil
-                    let next = position + 1 < turns.count ? turns[position + 1] : nil
-                    if let previous, let first = previous.first, words[first].speaker != nil,
-                       words[first].track == words[indices[0]].track, let onMergeTurn {
-                        Button("Склеить с предыдущей") { onMergeTurn(indices, previous) }
-                    }
-                    if let next, let first = next.first, words[first].speaker != nil,
-                       words[first].track == words[indices[0]].track, let onMergeTurn {
-                        Button("Склеить со следующей") { onMergeTurn(indices, next) }
-                    }
-                    Divider()
-                    ForEach(Array(Set(words.compactMap(\.speaker))).sorted(), id: \.self) { speaker in
-                        Button(names[speaker] ?? String(localized: "Участник \(speaker)")) {
-                            onAssignSpeaker(indices, speaker)
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(width: 24, height: 24)
+                mergeOption(lower, target: upper, previous: true, document: document)
+                mergeOption(upper, target: lower, previous: false, document: document)
+            } label: { Image(systemName: "link") }
+            .fixedSize().help("Объединить реплики").accessibilityLabel("Объединить реплики")
+        } else {
+            let target = upper.speaker == nil ? lower : upper
+            let source = upper.speaker == nil ? upper : lower
+            let hint = upper.speaker == nil ? String(localized: "Объединить со следующей") : String(localized: "Объединить с предыдущей")
+            Button { Task { await session.merge(source.id, into: target.id) } } label: {
+                Image(systemName: "link")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Править реплику")
-            .accessibilityLabel("Править реплику")
+            .help("\(hint) · \(document.name(target.speaker))")
+            .accessibilityLabel("\(hint) · \(document.name(target.speaker))")
         }
     }
 
-    private func highlightedText(for indices: [Int]) -> AttributedString {
+    @ViewBuilder
+    private func mergeOption(_ turn: TranscriptTurn, target: TranscriptTurn, previous: Bool, document: TranscriptDocument) -> some View {
+        let title = previous ? String(localized: "С предыдущей") : String(localized: "Со следующей")
+        if target.track != turn.track {
+            Button("\(title) · другая дорожка") {}.disabled(true)
+        } else if target.speaker != nil {
+            Button("\(title) · \(document.name(target.speaker)) · \(String(target.text.prefix(28)))") {
+                Task { await session.merge(turn.id, into: target.id) }
+            }
+        } else if turn.speaker == nil {
+            Button("\(title) · сначала назначьте участника") {}.disabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private func turnMenu(_ turn: TranscriptTurn, previous: TranscriptTurn?, next: TranscriptTurn?, document: TranscriptDocument) -> some View {
+        Button("Исправить текст") { Task { await session.begin(turn.id) } }
+        if let previous { mergeOption(turn, target: previous, previous: true, document: document) }
+        if let next { mergeOption(turn, target: next, previous: false, document: document) }
+        Divider()
+        if let speaker = turn.speaker {
+            Button("Переименовать участника…") {
+                name = document.timings.speakerNames?[speaker] ?? ""
+                renameTarget = turn
+            }
+        }
+        Menu("Назначить участника") {
+            ForEach(Array(Set(document.turns.compactMap(\.speaker))).sorted(), id: \.self) { number in
+                Button(document.name(number)) { Task { await session.assign(turn.id, to: number) } }
+                    .disabled(turn.speaker == number)
+            }
+            Button("Новый участник") {
+                let number = (document.turns.compactMap(\.speaker).max() ?? 0) + 1
+                Task { await session.assign(turn.id, to: number) }
+            }
+        }
+    }
+
+    private func highlightedText(for indices: [Int], words: [TimedWord]) -> AttributedString {
         var result = AttributedString()
         for (position, index) in indices.enumerated() {
             var word = AttributedString((position == 0 ? "" : " ") + words[index].text)
@@ -140,36 +190,6 @@ struct SpeakerTranscriptView: View {
                 .frame(width: 28, height: 28)
                 .overlay(Circle().strokeBorder(Color.uiHairline, lineWidth: 1))
                 .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    private func speakerName(for number: Int?) -> some View {
-        if let number {
-            let name = names[number] ?? String(localized: "Участник \(number)")
-            HStack(spacing: 6) {
-                Text(name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.uiInk)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let onRename {
-                    Button {
-                        onRename(number)
-                    } label: {
-                        Label("Переименовать", systemImage: "pencil")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Переименовать участника")
-                    .accessibilityLabel("Переименовать участника \(name)")
-                }
-            }
-        } else {
-            Text("Участник не определён")
-                .font(.subheadline)
-                .foregroundStyle(Color.uiMidGray)
         }
     }
 

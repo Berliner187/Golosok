@@ -113,12 +113,42 @@
         }
       }
     },
+    "%@ · %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@ · %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "%@ · ~%@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · ~%2$@"
+          }
+        }
+      }
+    },
+    "%@ · другая дорожка" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Different audio track"
           }
         }
       }
@@ -135,6 +165,26 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · заметок: %2$d"
+          }
+        }
+      }
+    },
+    "%@ · сначала назначьте участника" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Assign a speaker first"
+          }
+        }
+      }
+    },
+    "%@ (%lld)" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$lld)"
           }
         }
       }
@@ -200,6 +250,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "%lld дней" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld days"
           }
         }
       }
@@ -274,6 +334,19 @@
           }
         }
       }
+    },
+    "+ Тег" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ Tag"
+          }
+        }
+      }
+    },
+    "+%lld" : {
+
     },
     "×%lld" : {
       "localizations" : {
@@ -1408,6 +1481,26 @@
         }
       }
     },
+    "Автоочистка выключена" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic cleanup is off"
+          }
+        }
+      }
+    },
+    "Автоочистка корзины выключена." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic Trash cleanup is off."
+          }
+        }
+      }
+    },
     "Авторизуйтесь на сайте, скопируйте токен авторизации и вставьте его в раздел Аккаунт ниже для активации. Запросы отправляются через наш сервер." : {
       "localizations" : {
         "en" : {
@@ -1539,7 +1632,38 @@
         }
       }
     },
+    "Без тегов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untagged"
+          }
+        }
+      }
+    },
+    "Без тегов (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untagged (%lld)"
+          }
+        }
+      }
+    },
+    "Безвозвратное удаление" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permanent Deletion"
+          }
+        }
+      }
+    },
     "Безвозвратное удаление ВСЕХ заметок на устройстве" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1551,6 +1675,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Безвозвратное удаление ВСЕХ заметок на устройстве"
+          }
+        }
+      }
+    },
+    "Ближайшее удаление: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next deletion: %@"
           }
         }
       }
@@ -1614,6 +1748,16 @@
         }
       }
     },
+    "Будет обработано: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes affected: %lld"
+          }
+        }
+      }
+    },
     "Было" : {
       "localizations" : {
         "en" : {
@@ -1667,12 +1811,52 @@
         }
       }
     },
+    "В корзине" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Trash"
+          }
+        }
+      }
+    },
+    "В корзину" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash"
+          }
+        }
+      }
+    },
+    "В корзину перемещено заметок: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes moved to Trash: %lld"
+          }
+        }
+      }
+    },
     "В этой сборке обновления отключены." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Updates are disabled in this build."
+          }
+        }
+      }
+    },
+    "Варианты копирования" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy options"
           }
         }
       }
@@ -1690,6 +1874,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ВАШ ТЕМП"
+          }
+        }
+      }
+    },
+    "Введите текст или верните прежний" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter text or restore the previous text"
+          }
+        }
+      }
+    },
+    "Вернуть" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo Move"
+          }
+        }
+      }
+    },
+    "Вернуть текст" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Text"
           }
         }
       }
@@ -1753,6 +1967,16 @@
         }
       }
     },
+    "Включены заметки с отметкой «Хранить всегда»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes notes marked Keep Forever."
+          }
+        }
+      }
+    },
     "Включить" : {
       "localizations" : {
         "en" : {
@@ -1765,6 +1989,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Включить"
+          }
+        }
+      }
+    },
+    "Включить и удалить навсегда" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn On and Delete Permanently"
+          }
+        }
+      }
+    },
+    "Вложения: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachments: %@"
           }
         }
       }
@@ -1830,6 +2074,16 @@
     "Воспроизвести с этого места" : {
 
     },
+    "Восстановить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore"
+          }
+        }
+      }
+    },
     "ВРЕМЯ РЕЧИ" : {
       "localizations" : {
         "en" : {
@@ -1873,7 +2127,38 @@
         }
       }
     },
+    "Все выбранные" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All selected"
+          }
+        }
+      }
+    },
+    "Все заметки" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Notes"
+          }
+        }
+      }
+    },
+    "Все заметки (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Notes (%lld)"
+          }
+        }
+      }
+    },
     "Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1885,6 +2170,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить."
+          }
+        }
+      }
+    },
+    "Всегда" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forever"
           }
         }
       }
@@ -1902,6 +2197,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ВСЕГО ЗАМЕТОК"
+          }
+        }
+      }
+    },
+    "Всего заметок: %lld. Останутся занятые: %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total notes: %lld. Busy notes kept: %lld."
           }
         }
       }
@@ -1985,6 +2290,17 @@
         }
       }
     },
+    "Вчера" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
+    },
     "ВЫ ДОСТИГЛИ ВЕРШИНЫ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1998,6 +2314,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ВЫ ДОСТИГЛИ ВЕРШИНЫ"
+          }
+        }
+      }
+    },
+    "Выберите заметку для просмотра" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a note"
           }
         }
       }
@@ -2243,6 +2569,16 @@
         }
       }
     },
+    "Граница периода" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Range boundary"
+          }
+        }
+      }
+    },
     "Давайте начнём" : {
       "localizations" : {
         "en" : {
@@ -2271,6 +2607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Данные"
+          }
+        }
+      }
+    },
+    "Дата" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Date"
           }
         }
       }
@@ -2372,6 +2718,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ДЕНЬ"
+          }
+        }
+      }
+    },
+    "Диалог скопирован" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dialogue copied"
           }
         }
       }
@@ -2496,9 +2852,6 @@
           }
         }
       }
-    },
-    "Если найдётся несколько голосов, новая разметка заменит текущие подписи участников. Может потребоваться загрузка модели." : {
-
     },
     "Живая расшифровка в островке" : {
       "localizations" : {
@@ -2697,6 +3050,37 @@
         }
       }
     },
+    "Заметка вне фильтра" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note outside the current filter"
+          }
+        }
+      }
+    },
+    "Заметка восстановлена без аудио" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note restored without audio"
+          }
+        }
+      }
+    },
+    "Заметка восстановлена. Аудиофайл отсутствует." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note restored. The audio file is missing."
+          }
+        }
+      }
+    },
     "Заметки" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2710,6 +3094,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Заметки"
+          }
+        }
+      }
+    },
+    "Заметки и вложения старше 30 дней будут удалены без возможности восстановления." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes in Trash for 30 days will be permanently deleted with their attachments."
           }
         }
       }
@@ -2730,12 +3124,42 @@
         }
       }
     },
+    "Заметок: %lld. Это действие нельзя отменить." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes: %lld. This action cannot be undone."
+          }
+        }
+      }
+    },
     "Записать встречу" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Record a meeting"
+          }
+        }
+      }
+    },
+    "Записи в корзине продолжают занимать место." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes in Trash still use storage."
+          }
+        }
+      }
+    },
+    "Записи останутся в корзине до ручной очистки." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes will stay in Trash until you empty it."
           }
         }
       }
@@ -2884,6 +3308,16 @@
         }
       }
     },
+    "Затронуто заметок, включая корзину: %lld. Заметки останутся." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes affected, including Trash: %lld. The notes will be kept."
+          }
+        }
+      }
+    },
     "Захват прерван. Завершите встречу, чтобы сохранить записанный фрагмент." : {
 
     },
@@ -2939,6 +3373,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Извлечение аудио..."
+          }
+        }
+      }
+    },
+    "Изменения сохраняются автоматически · ⌘Z отменяет правку" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes save automatically · Press ⌘Z to undo"
           }
         }
       }
@@ -3058,6 +3502,16 @@
         }
       }
     },
+    "Имя" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
     "Инструкция" : {
       "localizations" : {
         "en" : {
@@ -3119,7 +3573,18 @@
         }
       }
     },
+    "Исправить текст" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Text"
+          }
+        }
+      }
+    },
     "Исправить текст…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3128,6 +3593,29 @@
           }
         }
       }
+    },
+    "Исправлена только стенограмма" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcript updated separately"
+          }
+        }
+      }
+    },
+    "исправление текста" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text Edit"
+          }
+        }
+      }
+    },
+    "Исправления изменят только стенограмму" : {
+
     },
     "История" : {
       "localizations" : {
@@ -3146,6 +3634,7 @@
       }
     },
     "История пуста" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3172,6 +3661,26 @@
     },
     "Исходный текст сохранён и скопирован" : {
 
+    },
+    "Итоговый участник: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker after merging: %@"
+          }
+        }
+      }
+    },
+    "К заметке" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Note"
+          }
+        }
+      }
     },
     "К предыдущему участнику" : {
       "extractionState" : "stale",
@@ -3238,6 +3747,16 @@
         }
       }
     },
+    "Конец периода раньше начала" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The end date comes before the start date"
+          }
+        }
+      }
+    },
     "Копировать" : {
       "localizations" : {
         "en" : {
@@ -3250,6 +3769,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Копировать"
+          }
+        }
+      }
+    },
+    "Корзина" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash"
+          }
+        }
+      }
+    },
+    "Корзина (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash (%lld)"
+          }
+        }
+      }
+    },
+    "Корзина очищается через 30 дней." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes in Trash are deleted after 30 days."
+          }
+        }
+      }
+    },
+    "Корзина пуста" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash is empty"
           }
         }
       }
@@ -3302,6 +3861,17 @@
         }
       }
     },
+    "Любая дата" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any Date"
+          }
+        }
+      }
+    },
     "ЛЮБИТЕЛЬ" : {
       "localizations" : {
         "en" : {
@@ -3314,6 +3884,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ЛЮБИТЕЛЬ"
+          }
+        }
+      }
+    },
+    "Любой из выбранных" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any selected"
           }
         }
       }
@@ -3698,6 +4278,49 @@
         }
       }
     },
+    "Название" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "назначение участника" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker Assignment"
+          }
+        }
+      }
+    },
+    "Назначить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign"
+          }
+        }
+      }
+    },
+    "Назначить участника" : {
+
+    },
+    "Назначить участника и объединить реплики?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign speaker and merge turns?"
+          }
+        }
+      }
+    },
     "Найти в стенограмме…" : {
       "localizations" : {
         "en" : {
@@ -3714,6 +4337,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Find next"
+          }
+        }
+      }
+    },
+    "Найти или создать тег" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find or Create a Tag"
           }
         }
       }
@@ -3855,6 +4488,16 @@
         }
       }
     },
+    "Не удалось завершить запись. Требуется повторить сохранение." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not finish writing. Retry saving."
+          }
+        }
+      }
+    },
     "Не удалось записать звук с микрофона" : {
 
     },
@@ -3870,6 +4513,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось извлечь аудио"
+          }
+        }
+      }
+    },
+    "Не удалось открыть библиотеку. Запись и очистка остановлены." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open the library. Saving and cleanup are paused."
+          }
+        }
+      }
+    },
+    "Не удалось переместить заметку. Дождитесь завершения обработки." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not move the note. Wait for processing to finish."
+          }
+        }
+      }
+    },
+    "Не удалось прочитать разметку" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read transcript data"
           }
         }
       }
@@ -3909,11 +4582,48 @@
         }
       }
     },
+    "Не удалось скопировать. Повторите попытку" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not copy. Try again."
+          }
+        }
+      }
+    },
+    "Не удалось сохранить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save"
+          }
+        }
+      }
+    },
     "Не удалось сохранить аудио встречи." : {
 
     },
-    "Не удалось сохранить имя участника" : {
-
+    "Не удалось сохранить изменения." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save changes."
+          }
+        }
+      }
+    },
+    "Не удалось удалить вложения. Осталось записей: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not delete attachments. Notes remaining: %lld"
+          }
+        }
+      }
     },
     "НЕД." : {
       "extractionState" : "stale",
@@ -4015,6 +4725,16 @@
         }
       }
     },
+    "Нет реплик для копирования" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No dialogue to copy"
+          }
+        }
+      }
+    },
     "Нет скачанных моделей — запустите Ollama и нажмите ↻" : {
       "localizations" : {
         "en" : {
@@ -4108,6 +4828,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Новый промпт…"
+          }
+        }
+      }
+    },
+    "Новый участник" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Speaker"
           }
         }
       }
@@ -4362,8 +5092,59 @@
         }
       }
     },
+    "объединение" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge"
+          }
+        }
+      }
+    },
+    "Объединить реплики" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge Turns"
+          }
+        }
+      }
+    },
+    "Объединить с предыдущей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge with Previous"
+          }
+        }
+      }
+    },
+    "Объединить со следующей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge with Next"
+          }
+        }
+      }
+    },
     "Обычный текст" : {
 
+    },
+    "ОК" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
     },
     "Опишите задачу: что ИИ должен сделать с расшифрованным текстом." : {
       "localizations" : {
@@ -4476,6 +5257,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ОСТАЛОСЬ"
+          }
+        }
+      }
+    },
+    "Отбросить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        }
+      }
+    },
+    "Отбросить изменения…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Changes…"
+          }
+        }
+      }
+    },
+    "Отбросить несохранённые изменения?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard unsaved changes?"
           }
         }
       }
@@ -4619,6 +5430,26 @@
         }
       }
     },
+    "Отменить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        }
+      }
+    },
+    "Отменить %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo %@"
+          }
+        }
+      }
+    },
     "Отпустите файл, чтобы выбрать параметры расшифровки" : {
 
     },
@@ -4638,6 +5469,46 @@
         }
       }
     },
+    "Очистить корзину…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash…"
+          }
+        }
+      }
+    },
+    "Очистить поиск" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Search"
+          }
+        }
+      }
+    },
+    "Очистка %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleanup %@"
+          }
+        }
+      }
+    },
+    "Очищать корзину автоматически через 30 дней" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash automatically after 30 days"
+          }
+        }
+      }
+    },
     "Ошибка" : {
       "localizations" : {
         "en" : {
@@ -4650,6 +5521,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ошибка"
+          }
+        }
+      }
+    },
+    "Ошибка записи" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Error"
           }
         }
       }
@@ -4755,6 +5637,16 @@
     "Перед вставкой выбранный ИИ преобразует диктовку по этому промпту. Для Голосок+ используется модель, выбранная в аккаунте. Режим записи такой же, как у обычной диктовки." : {
 
     },
+    "переименование" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename"
+          }
+        }
+      }
+    },
     "Переименовать" : {
       "localizations" : {
         "en" : {
@@ -4769,11 +5661,62 @@
 
     },
     "Переименовать участника %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rename speaker %@"
+          }
+        }
+      }
+    },
+    "Переименовать участника…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename Speaker…"
+          }
+        }
+      }
+    },
+    "Переместить в корзину" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash"
+          }
+        }
+      }
+    },
+    "Переместить все заметки в корзину…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move All Notes to Trash…"
+          }
+        }
+      }
+    },
+    "Переместить защищённую заметку в корзину?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move this protected note to Trash?"
+          }
+        }
+      }
+    },
+    "Перемещение в корзину" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash"
           }
         }
       }
@@ -4866,6 +5809,17 @@
     "Перетащите файл в окно программы, чтобы выбрать параметры расшифровки" : {
 
     },
+    "Период" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Date Range"
+          }
+        }
+      }
+    },
     "Печатать расшифровку прямо в место курсора" : {
       "localizations" : {
         "en" : {
@@ -4943,6 +5897,16 @@
         }
       }
     },
+    "По %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Through %@"
+          }
+        }
+      }
+    },
     "По участникам" : {
 
     },
@@ -4962,11 +5926,41 @@
         }
       }
     },
+    "Повторить %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redo %@"
+          }
+        }
+      }
+    },
     "Повторить обработку ИИ" : {
 
     },
     "Повторить разделение" : {
 
+    },
+    "Повторить чтение" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
+          }
+        }
+      }
+    },
+    "Повторное разделение заменит ручную разметку, имена участников и историю отмены. Может потребоваться загрузка модели." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running speaker identification again will replace speaker edits, names and undo history. The model may need to download."
+          }
+        }
+      }
     },
     "Подготовка аудио…" : {
 
@@ -5144,6 +6138,7 @@
       }
     },
     "Поиск..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5155,6 +6150,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Поиск..."
+          }
+        }
+      }
+    },
+    "Поиск…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search…"
+          }
+        }
+      }
+    },
+    "Пока нет заметок" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes yet"
           }
         }
       }
@@ -5171,6 +6186,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пока нет записей"
+          }
+        }
+      }
+    },
+    "Пока нет тегов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tags yet"
           }
         }
       }
@@ -5198,6 +6223,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Показатель"
+          }
+        }
+      }
+    },
+    "Показать все заметки" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All Notes"
           }
         }
       }
@@ -5250,6 +6285,17 @@
         }
       }
     },
+    "Последние 7 дней" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 7 Days"
+          }
+        }
+      }
+    },
     "ПОСЛЕДНИЕ ЗАМЕТКИ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5283,6 +6329,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit turn"
+          }
+        }
+      }
+    },
+    "Править реплику · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Turn · %@ · %@"
           }
         }
       }
@@ -5343,6 +6399,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Приложение перезапустится автоматически"
+          }
+        }
+      }
+    },
+    "Применить" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply"
+          }
+        }
+      }
+    },
+    "Применить срок" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply Retention"
           }
         }
       }
@@ -5474,6 +6550,16 @@
         }
       }
     },
+    "Просмотреть" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        }
+      }
+    },
     "Протокол встречи" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5588,6 +6674,16 @@
         }
       }
     },
+    "Размер вложений неизвестен" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachment size unavailable"
+          }
+        }
+      }
+    },
     "РАЗМЕР ЗАМЕТКИ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5601,6 +6697,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "РАЗМЕР ЗАМЕТКИ"
+          }
+        }
+      }
+    },
+    "Размер неизвестен" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size unavailable"
           }
         }
       }
@@ -5821,6 +6927,16 @@
         }
       }
     },
+    "Результатов: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results: %lld"
+          }
+        }
+      }
+    },
     "рекорд %d" : {
       "localizations" : {
         "en" : {
@@ -5847,8 +6963,28 @@
         }
       }
     },
+    "Реплика" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn"
+          }
+        }
+      }
+    },
     "Реплики из исходной расшифровки" : {
 
+    },
+    "Реплики объединены" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns merged"
+          }
+        }
+      }
     },
     "Речь не распознана" : {
       "localizations" : {
@@ -5899,6 +7035,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Русский"
+          }
+        }
+      }
+    },
+    "С %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@"
+          }
+        }
+      }
+    },
+    "С предыдущей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Previous"
           }
         }
       }
@@ -5996,6 +7152,26 @@
         }
       }
     },
+    "Сбросить поиск" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Search"
+          }
+        }
+      }
+    },
+    "Сбросить фильтры" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Filters"
+          }
+        }
+      }
+    },
     "Сверка аудио" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6053,6 +7229,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your own API key"
+          }
+        }
+      }
+    },
+    "Сегодня" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
           }
         }
       }
@@ -6282,6 +7469,7 @@
       }
     },
     "Склеить с предыдущей" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6292,6 +7480,7 @@
       }
     },
     "Склеить со следующей" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6317,8 +7506,28 @@
         }
       }
     },
+    "Скопировать из черновика" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy from Draft"
+          }
+        }
+      }
+    },
     "Скопировать исходную диктовку" : {
 
+    },
+    "Скопировать как диалог" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy as Dialogue"
+          }
+        }
+      }
     },
     "Скопировать последнюю запись" : {
       "localizations" : {
@@ -6426,6 +7635,29 @@
         }
       }
     },
+    "Со следующей" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Next"
+          }
+        }
+      }
+    },
+    "Совпадение" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match"
+          }
+        }
+      }
+    },
+    "Содержимое корзины изменилось или занято. Повторите удаление." : {
+
+    },
     "Созвоны Zoom, Телемост и медиафайлы: MP3, MP4, WebM" : {
       "localizations" : {
         "en" : {
@@ -6472,6 +7704,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Создавайте, редактируйте и удаляйте ИИ-промпты под свои задачи"
+          }
+        }
+      }
+    },
+    "Создать «%@»" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create “%@”"
+          }
+        }
+      }
+    },
+    "Сохранено" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
           }
         }
       }
@@ -6526,6 +7778,16 @@
         }
       }
     },
+    "Сохраняется…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving…"
+          }
+        }
+      }
+    },
     "СПЕЦИАЛИСТ" : {
       "localizations" : {
         "en" : {
@@ -6575,6 +7837,16 @@
         }
       }
     },
+    "Срок отсчитывается от последней правки или восстановления. По истечении срока заметки перемещаются в корзину." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The retention period restarts when you edit or restore a note. Expired notes move to Trash."
+          }
+        }
+      }
+    },
     "Стало" : {
       "localizations" : {
         "en" : {
@@ -6609,6 +7881,7 @@
       }
     },
     "Стереть" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6625,6 +7898,7 @@
       }
     },
     "Стереть всю историю?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6641,6 +7915,7 @@
       }
     },
     "Стереть историю" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6713,6 +7988,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TIME SAVED"
+          }
+        }
+      }
+    },
+    "Такой тег уже есть" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This tag already exists"
+          }
+        }
+      }
+    },
+    "Теги" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags"
+          }
+        }
+      }
+    },
+    "Теги…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags…"
           }
         }
       }
@@ -6932,6 +8237,16 @@
         }
       }
     },
+    "Удалено %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted %@"
+          }
+        }
+      }
+    },
     "Удалить" : {
       "localizations" : {
         "en" : {
@@ -6949,6 +8264,7 @@
       }
     },
     "Удалить запись?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6960,6 +8276,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить запись?"
+          }
+        }
+      }
+    },
+    "Удалить навсегда" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Permanently"
+          }
+        }
+      }
+    },
+    "Удалить навсегда?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete permanently?"
+          }
+        }
+      }
+    },
+    "Удалить навсегда…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Permanently…"
+          }
+        }
+      }
+    },
+    "Удалить тег" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Tag"
+          }
+        }
+      }
+    },
+    "Удалить тег?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete tag?"
           }
         }
       }
@@ -6994,6 +8360,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "УПРАВЛЕНИЕ"
+          }
+        }
+      }
+    },
+    "Управление тегами" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage Tags"
           }
         }
       }
@@ -7107,6 +8483,46 @@
         }
       }
     },
+    "Фильтры" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filters"
+          }
+        }
+      }
+    },
+    "Фильтры · %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filters · %lld"
+          }
+        }
+      }
+    },
+    "Хранить всегда" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Forever"
+          }
+        }
+      }
+    },
+    "Хранить заметки" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Notes"
+          }
+        }
+      }
+    },
     "ч" : {
       "localizations" : {
         "en" : {
@@ -7177,6 +8593,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You dictate most often at %@"
+          }
+        }
+      }
+    },
+    "Через 30 дней заметка будет удалена навсегда." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The note will be deleted permanently in 30 days."
           }
         }
       }
@@ -7267,6 +8693,7 @@
       }
     },
     "Это действие нельзя отменить." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7336,6 +8763,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Языковая модель"
+          }
+        }
+      }
+    },
+    "Длинные" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long"
+          }
+        }
+      }
+    },
+    "Длительность аудио" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio Duration"
+          }
+        }
+      }
+    },
+    "До 1 мин · 1–10 мин · от 10 мин" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under 1 min · 1–10 min · 10 min or more"
+          }
+        }
+      }
+    },
+    "До 500 · 500–2999 · от 3000" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under 500 · 500–2999 · 3000 or more"
+          }
+        }
+      }
+    },
+    "Количество символов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Character Count"
+          }
+        }
+      }
+    },
+    "Короткие" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short"
+          }
+        }
+      }
+    },
+    "Любая" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any"
+          }
+        }
+      }
+    },
+    "Любое" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any"
+          }
+        }
+      }
+    },
+    "Объём" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        }
+      }
+    },
+    "По длительности" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Duration"
+          }
+        }
+      }
+    },
+    "По числу символов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Character Count"
+          }
+        }
+      }
+    },
+    "Порядок" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Order"
+          }
+        }
+      }
+    },
+    "Сначала новые" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Newest First"
+          }
+        }
+      }
+    },
+    "Средние" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
           }
         }
       }

@@ -50,7 +50,18 @@ extension AppDelegate {
             alert.runModal()
             return .terminateCancel
         }
-        AppActivity.shared.beginTermination()
-        return .terminateNow
+        Task { @MainActor in
+            guard await TranscriptSession.shared.finish() else {
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            NotificationCenter.default.post(name: .flushNoteEditor, object: nil)
+            let capture = AudioCapture.shared
+            let saved = await capture.flushHistorySave()
+            let canQuit = saved || (capture.libraryReadOnly && capture.history.isEmpty)
+            if canQuit { AppActivity.shared.beginTermination() }
+            sender.reply(toApplicationShouldTerminate: canQuit)
+        }
+        return .terminateLater
     }
 }

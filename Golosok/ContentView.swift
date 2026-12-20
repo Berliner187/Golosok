@@ -161,12 +161,8 @@ struct SyncedPlayerView: View {
     var searchMatchWordIndices: [Int] = []
     var currentMatchPosition: Int = -1
     var onSelectionChange: ((NSRange, CGRect?) -> Void)? = nil
-    var speakerNames: [Int: String] = [:]
-    var showSpeakers = false
-    var onRenameSpeaker: ((Int) -> Void)? = nil
-    var onEditSpeakerTurn: (([Int], String) -> Void)? = nil
-    var onAssignSpeakerTurn: (([Int], Int) -> Void)? = nil
-    var onMergeSpeakerTurn: (([Int], [Int]) -> Void)? = nil
+    var transcript: TranscriptSession?
+    var writable = true
 
     private var isPlaying: Bool {
         audioCapture.playingItemId == itemID && audioCapture.isPlayerPlaying
@@ -204,17 +200,20 @@ struct SyncedPlayerView: View {
                 onToggle: { audioCapture.toggleSyncedPlayback(for: itemID) }
             )
 
-            if showSpeakers {
-                ScrollView {
-                    SpeakerTranscriptView(words: words, names: speakerNames, onRename: onRenameSpeaker,
-                                          onEditTurn: onEditSpeakerTurn, onAssignSpeaker: onAssignSpeakerTurn,
-                                          onMergeTurn: onMergeSpeakerTurn, highlightedWordIndex: currentWordIndex) { time in
-                        if audioCapture.playingItemId != itemID {
-                            audioCapture.toggleSyncedPlayback(for: itemID)
+            if let transcript {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        SpeakerTranscriptView(session: transcript, highlightedWordIndex: currentWordIndex, writable: writable) { time in
+                            if audioCapture.playingItemId != itemID {
+                                audioCapture.toggleSyncedPlayback(for: itemID)
+                            }
+                            audioCapture.seekSynced(to: time, for: itemID)
                         }
-                        audioCapture.seekSynced(to: time, for: itemID)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onChange(of: transcript.focusID, initial: true) { _, id in
+                        if let id { scroll.scrollTo(id) }
+                    }
                 }
                 .frame(maxHeight: .infinity)
             } else {
@@ -227,7 +226,7 @@ struct SyncedPlayerView: View {
             }
         }
         .frame(maxWidth: NoteTypography.maxReadingWidth, alignment: .leading)
-        .frame(maxHeight: showSpeakers ? .infinity : nil, alignment: .top)
+        .frame(maxHeight: transcript != nil ? .infinity : nil, alignment: .top)
     }
 
     private func formatTime(_ seconds: Double) -> String {
@@ -532,13 +531,13 @@ struct ContentView: View {
     @State private var selectedItemId: UUID?
     @State private var showOnboarding = false
     
-    @State private var searchText = ""
-    @State private var filteredResults: [TranscriptionItem] = []
-    @State private var searchDebounce: DispatchWorkItem?
-    @State private var isSearching = false
-    @State private var itemToDelete: UUID?
-    @State private var showingDeleteAlert = false
+    @State private var library = LibraryBrowser()
+    @State private var editingTags = false
     @State private var selectedTimings: TimingFilePayload?
+    @State private var timingsUnavailable = false
+    @State private var transcript = TranscriptSession.shared
+    @State private var transcriptTransition: Task<Void, Never>?
+    @State private var reservedTranscriptID: UUID?
     @State private var showSpeakerTranscript = true
     @State private var isRelabelingNote = false
     @State private var showingMeetingRecorder = false
@@ -562,13 +561,19 @@ struct ContentView: View {
     @State private var cachedNativeMatchRanges: [NSRange] = []
     @FocusState private var isSearchFieldFocused: Bool
     
-    private var displayedHistory: [TranscriptionItem] {
-        searchText.isEmpty ? audioCapture.history : filteredResults
+    private var usesUITestLibrary: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["GOLOSOK_UI_TEST_LIBRARY"] != nil
+        #else
+        false
+        #endif
     }
-    
+
     var body: some View {
         ZStack {
-            if !isSplashFinished {
+            if usesUITestLibrary {
+                mainInterface
+            } else if !isSplashFinished {
                 SplashView(isFinished: $isSplashFinished).transition(.opacity).zIndex(2)
             } else {
                 Group {
@@ -578,17 +583,35 @@ struct ContentView: View {
                 .transition(.opacity).onAppear { permissions.checkPermissions() }
             }
         }
+        .background {
+            TranscriptWindowGuard(willClose: {
+                guard await transcript.finish() else { return false }
+                flushPendingEdits()
+                guard await audioCapture.flushHistorySave() else { return false }
+                audioCapture.openNoteID = nil
+                return true
+            }, wantsConfirmation: {
+                transcript.hasPendingChanges || transcript.editingID != nil || isEditing
+            })
+        }
         // Автоматическое открытие заметки
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("AutoSelectNote"))) { notification in
             if audioCapture.autoOpenNoteEnabled, let newId = notification.object as? UUID {
-                withAnimation {
-                    self.currentTab = .history
-                    self.searchText = ""
-                    self.selectedItemId = newId
+                afterTranscriptSave {
+                    currentTab = .history
+                    library.showTrash = false
+                    selectedItemId = newId
+                    audioCapture.markAsRead(id: newId)
                 }
-                audioCapture.markAsRead(id: newId)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .showLibraryTrash)) { _ in
+            changeSection(true)
+        }
+        .onDisappear { audioCapture.openNoteID = nil }
+        .onChange(of: selectedItemId, initial: true) { updateOpenedNote() }
+        .onChange(of: currentTab) { updateOpenedNote() }
+        .onReceive(NotificationCenter.default.publisher(for: .flushNoteEditor)) { _ in flushPendingEdits() }
         .sheet(isPresented: $showAboutSheet) {
             AboutView()
         }
@@ -615,9 +638,6 @@ struct ContentView: View {
         )
         .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted) { providers in
             handleDroppedProviders(providers)
-        }
-        .onChange(of: searchText) { _, newValue in
-            scheduleSearch(newValue)
         }
         .overlay {
             if isFileDropTargeted {
@@ -667,41 +687,6 @@ struct ContentView: View {
         }
     }
 
-    private func scheduleSearch(_ query: String) {
-        searchDebounce?.cancel()
-        if query.isEmpty {
-            withAnimation(.easeOut(duration: 0.16)) {
-                isSearching = false
-                filteredResults = []
-            }
-            return
-        }
-        withAnimation(.easeOut(duration: 0.16)) {
-            isSearching = true
-        }
-        let item = DispatchWorkItem {
-            self.performSearch(query)
-        }
-        searchDebounce = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
-    }
-
-    private func performSearch(_ query: String) {
-        let history = audioCapture.history
-        DispatchQueue.global(qos: .userInitiated).async {
-            let results = history.filter {
-                $0.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            }
-            DispatchQueue.main.async {
-                guard self.searchText == query else { return }
-                withAnimation(.easeOut(duration: 0.18)) {
-                    self.filteredResults = results
-                    self.isSearching = false
-                }
-            }
-        }
-    }
-    
     var mainInterface: some View {
         HStack(spacing: 0) {
             sidebarView
@@ -728,12 +713,10 @@ struct ContentView: View {
             sidebarHeader
             VStack(spacing: 4) {
                 SidebarTabButton(title: "История", icon: "clock.fill", isActive: currentTab == .history) {
-                    currentTab = .history
-                    selectedItemId = nil
+                    afterTranscriptSave { currentTab = .history }
                 }
                 SidebarTabButton(title: "Борд", icon: "chart.bar.fill", isActive: currentTab == .dashboard) {
-                    currentTab = .dashboard
-                    searchText = ""
+                    afterTranscriptSave { currentTab = .dashboard }
                 }
                 SidebarTabButton(title: "Настройки", icon: "gearshape.fill", isActive: currentTab == .settings) {
                     openSettings()
@@ -808,62 +791,106 @@ struct ContentView: View {
     }
     
     private var historySearchAndList: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack {
-                    if isSearching {
-                        ProgressView().controlSize(.small)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
-                    } else {
-                        Image(systemName: "magnifyingglass").foregroundColor(.uiMidGray)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
-                    }
-                    TextField("Поиск...", text: $searchText).textFieldStyle(PlainTextFieldStyle()).font(UIStyleFont.body(size: 13, weight: .regular)).foregroundColor(.uiInk)
-                    if !searchText.isEmpty { Button(action: { searchText = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.uiMidGray) }.buttonStyle(.plain) }
-                }
-                .padding(8).background(Color.uiPaper).cornerRadius(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.uiHairline, lineWidth: 1))
-                Button(action: createNote) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.uiInk)
-                        .frame(width: 30, height: 30)
-                        .background(Color.uiPaper)
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.uiHairline, lineWidth: 1))
-                }
-                .buttonStyle(TactileButtonStyle())
-                .help(String(localized: "Новая заметка"))
-            }.padding(.horizontal, 12).padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if isSearching {
-                        ForEach(0..<4, id: \.self) { _ in
-                            HistorySkeletonCard()
-                        }
-                    } else if displayedHistory.isEmpty {
-                        Text(searchText.isEmpty ? LocalizedStringKey("История пуста") : LocalizedStringKey("Ничего не найдено")).font(UIStyleFont.body(size: 13, weight: .regular)).foregroundColor(.uiMidGray).padding(.vertical, 20)
-                    } else {
-                        ForEach(displayedHistory) { item in
-                            Button {
-                                selectedItemId = item.id
-                                audioCapture.markAsRead(id: item.id) // Гасим точку при клике руками
-                            } label: {
-                                HistoryCard(item: item, isSelected: selectedItemId == item.id)
-                            }
-                            .buttonStyle(TactileButtonStyle())
-                        }
-                    }
-                }.padding(.horizontal, 8)
+        LibrarySidebar(capture: audioCapture, library: library, selected: selectedItemId, create: createNote,
+                       select: { id in
+            afterTranscriptSave {
+                selectedItemId = id
+                if !library.showTrash { audioCapture.markAsRead(id: id) }
+            }
+        }, switchSection: changeSection, remove: requestRemoval, restore: restore)
+    }
+
+    private func changeSection(_ trash: Bool) {
+        afterTranscriptSave {
+            currentTab = .history
+            guard library.showTrash != trash else { return }
+            if trash { library.previousSelection = selectedItemId }
+            library.showTrash = trash
+            selectedItemId = trash ? nil : audioCapture.history.first { $0.id == library.previousSelection }?.id
+        }
+    }
+
+    private func requestRemoval(_ note: TranscriptionItem) {
+        if note.keepForever == true { library.protectedID = note.id }
+        else { moveToTrash(note.id) }
+    }
+
+    private func moveToTrash(_ id: UUID) {
+        afterTranscriptSave {
+            flushPendingEdits()
+            updateTranscriptReservation()
+            let visible = audioCapture.history.filter { library.matches?.contains($0.id) != false }
+            var next: UUID?
+            if let index = visible.firstIndex(where: { $0.id == id }) {
+                next = visible.dropFirst(index + 1).first?.id ?? visible.prefix(index).last?.id
+            }
+            if audioCapture.playingItemId == id { audioCapture.stopSyncedPlayback() }
+            guard audioCapture.moveToTrash(id) else {
+                audioCapture.libraryNotice = String(localized: "Не удалось переместить заметку. Дождитесь завершения обработки.")
+                return
+            }
+            transcript.invalidate(id: id)
+            SoundEffect.playDelete()
+            library.lastDeleted = id
+            if selectedItemId == id {
+                isEditing = false
+                editingItemID = nil
+                selectedItemId = next
+                if let next { audioCapture.markAsRead(id: next) }
             }
         }
-        .animation(.easeOut(duration: 0.18), value: isSearching)
     }
-    
+
+    private func restore(_ id: UUID) {
+        afterTranscriptSave {
+            flushPendingEdits()
+            guard audioCapture.restoreNote(id) else { return }
+            library.lastDeleted = nil
+            library.showTrash = false
+            selectedItemId = id
+            loadSelectedTimings()
+        }
+    }
+
+    private var trashDetail: some View {
+        UICard {
+            if let item = audioCapture.trash.first(where: { $0.id == selectedItemId }) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(item.date).lineLimit(1)
+                        Spacer()
+                        CopyFeedbackButton(textToCopy: item.text)
+                        Button("Восстановить") { restore(item.id) }
+                        Button("Удалить навсегда…", role: .destructive) { library.purge = [item.id] }
+                    }
+                    if selectedTimings?.schemaVersion == 2 {
+                        Button("Скопировать как диалог") { transcript.copyDialogue() }
+                        if !transcript.message.isEmpty { Text(transcript.message).font(.caption) }
+                    }
+                    if let timings = selectedTimings {
+                        syncedTranscript(for: item, timings: timings, writable: false)
+                    } else {
+                        if audioCapture.hasAudioFile(for: item) {
+                            NoteListenButton(isPlaying: audioCapture.playingItemId == item.id) {
+                                audioCapture.toggleAudioPlayback(for: item)
+                            }
+                        }
+                        ScrollView { Text(verbatim: item.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                }
+            } else {
+                ContentUnavailableView("Корзина", systemImage: "trash", description: Text("Выберите заметку для просмотра"))
+            }
+        }
+    }
+
     var historyDetailView: some View {
         ZStack {
             Color.uiCanvas.ignoresSafeArea()
             VStack {
-                if let selected = audioCapture.history.first(where: { $0.id == selectedItemId }) {
+                if library.showTrash {
+                    trashDetail
+                } else if let selected = audioCapture.history.first(where: { $0.id == selectedItemId }) {
                     UICard {
                         VStack(alignment: .leading, spacing: 16) {
                             let formattedDate = DateFormattingHelper.formatRussianDate(selected.date)
@@ -879,6 +906,24 @@ struct ContentView: View {
                                 AnyView(
                                     HStack(spacing: 8) {
                                         CopyFeedbackButton(textToCopy: selected.text)
+                                        if selectedTimings?.schemaVersion == 2 {
+                                            Menu {
+                                                Button("Скопировать как диалог") { transcript.copyDialogue() }
+                                                if let source = selected.sourceText {
+                                                    Button("Скопировать исходную диктовку") {
+                                                        NSPasteboard.general.clearContents()
+                                                        NSPasteboard.general.setString(source, forType: .string)
+                                                    }
+                                                }
+                                            } label: {
+                                                Image(systemName: "chevron.down")
+                                            }
+                                            .menuStyle(.borderlessButton)
+                                            .fixedSize()
+                                            .help("Варианты копирования")
+                                            .accessibilityLabel("Варианты копирования")
+                                            .accessibilityIdentifier("transcript.copy.options")
+                                        }
                                         if let source = selected.sourceText {
                                             Menu {
                                                 Button("Скопировать исходную диктовку") {
@@ -888,7 +933,9 @@ struct ContentView: View {
                                                 if let id = selected.aiPromptID,
                                                    let template = promptStore.templates.first(where: { $0.id == id }) {
                                                     Button("Повторить обработку ИИ") {
-                                                        aiRequest = AIActionRequest(template: template, noteID: selected.id, noteText: source)
+                                                        afterTranscriptSave {
+                                                            aiRequest = AIActionRequest(template: template, noteID: selected.id, noteText: source)
+                                                        }
                                                     }
                                                 }
                                             } label: {
@@ -905,7 +952,10 @@ struct ContentView: View {
                                             var arr: [UIDropdownItem] = promptStore.templates.map { t in
                                                 let label: Text = t.isCustom ? Text(t.title) : Text(LocalizedStringKey(t.title))
                                                 return .action(text: label, icon: t.icon) {
-                                                    aiRequest = AIActionRequest(template: t, noteID: selected.id, noteText: selected.text)
+                                                    afterTranscriptSave {
+                                                        guard let note = audioCapture.history.first(where: { $0.id == selected.id }) else { return }
+                                                        aiRequest = AIActionRequest(template: t, noteID: note.id, noteText: note.text)
+                                                    }
                                                 }
                                             }
                                             arr.append(.divider)
@@ -933,7 +983,7 @@ struct ContentView: View {
                                         }
                                         .fixedSize(horizontal: true, vertical: false)
                                         .help(String(localized: "Экспорт"))
-                                        NoteIconButton(icon: "trash", help: "Удалить", tint: .uiMidGray, hoverTint: .uiEmber) { itemToDelete = selected.id; showingDeleteAlert = true }
+                                        NoteIconButton(icon: "trash", help: "В корзину", tint: .uiMidGray, hoverTint: .uiEmber) { requestRemoval(selected) }
                                     }.fixedSize(horizontal: true, vertical: false).layoutPriority(1)
                                 )
                             }
@@ -952,6 +1002,16 @@ struct ContentView: View {
                                 }
                             }
                             
+                            HStack {
+                                NoteTags(capture: audioCapture, item: selected, compact: false,
+                                         select: { library.filter.select($0) }, editing: $editingTags)
+                                    .popover(isPresented: $editingTags) { TagEditor(capture: audioCapture, id: selected.id) }
+                                Spacer()
+                                if !library.searching, library.matches?.contains(selected.id) == false {
+                                    Text("Заметка вне фильтра").font(.caption)
+                                    Button("Показать все заметки") { library.reset() }.controlSize(.small)
+                                }
+                            }
                             HStack(spacing: 12) {
                                 let readMin = max(1, selected.text.count / 900)
                                 NoteMetaLine(
@@ -980,6 +1040,17 @@ struct ContentView: View {
                                 if !isEditing && !isSearchBarVisible {
                                     NoteSearchHint(action: toggleSearchBar)
                                 }
+                            }
+
+                            if selectedTimings?.schemaVersion == 2 && !isEditing {
+                                TranscriptControls(session: transcript)
+                            }
+
+                            if timingsUnavailable {
+                                HStack {
+                                    Text("Не удалось прочитать разметку").foregroundStyle(.secondary)
+                                    Button("Повторить чтение", action: loadSelectedTimings)
+                                }.font(.caption)
                             }
 
                             if isSearchBarVisible && !isEditing {
@@ -1102,6 +1173,12 @@ struct ContentView: View {
             }.padding(20)
         }
         .onAppear { loadSelectedTimings() }
+        .onChange(of: transcript.hasPendingChanges) { updateTranscriptReservation() }
+        .onChange(of: transcript.editingID) { updateTranscriptReservation() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            if transcript.hasPendingChanges { Task { await transcript.flush() } }
+            flushPendingEdits()
+        }
         .sheet(isPresented: $showingMeetingRecorder) {
             MeetingRecordingView()
         }
@@ -1114,7 +1191,7 @@ struct ContentView: View {
             }
             if currentSelection != nil { currentSelection = nil }
             AISelectionToolbarPresenter.shared.close()
-            if let id = newId { selectedTimings = audioCapture.timings(for: id) } else { selectedTimings = nil }
+            loadSelectedTimings()
             showSpeakerTranscript = true
             isSearchBarVisible = false
             transcriptSearchText = ""
@@ -1145,12 +1222,14 @@ struct ContentView: View {
         }
         .sheet(item: $aiRequest) { request in
             AIResultSheet(request: request) { newID in
-                withAnimation {
-                    self.selectedItemId = newID
-                    self.searchText = ""
-                    self.selectedTimings = nil
+                afterTranscriptSave {
+                    withAnimation {
+                        self.library.showTrash = false
+                        self.selectedItemId = newID
+                    }
+                    audioCapture.markAsRead(id: newID)
+                    loadSelectedTimings()
                 }
-                audioCapture.markAsRead(id: newID)
             }
         }
         .sheet(isPresented: $showPromptManager) {
@@ -1159,39 +1238,105 @@ struct ContentView: View {
         .sheet(isPresented: $showCreatePrompt) {
             PromptEditorView(prompt: nil)
         }
-        .alert("Удалить запись?", isPresented: $showingDeleteAlert) {
-            Button("Отмена", role: .cancel) { }
-            Button("Удалить", role: .destructive) {
-                if let id = itemToDelete, let idx = audioCapture.history.firstIndex(where: { $0.id == id }) {
-                    SoundEffect.playDelete()
-                    audioCapture.stopSyncedPlayback()
-                    audioCapture.deleteItem(at: idx)
-                    if selectedItemId == id { selectedItemId = nil; selectedTimings = nil }
+        .alert("Переместить защищённую заметку в корзину?", isPresented: Binding(
+            get: { library.protectedID != nil }, set: { if !$0 { library.protectedID = nil } }
+        ), presenting: library.protectedID) { id in
+            Button("В корзину", role: .destructive) { moveToTrash(id) }
+            Button("Отмена", role: .cancel) {}
+        } message: { _ in
+            Text(audioCapture.autoEmptyTrash ? "Через 30 дней заметка будет удалена навсегда." : "Автоочистка корзины выключена.")
+        }
+        .sheet(isPresented: Binding(get: { !library.purge.isEmpty }, set: { if !$0 { library.purge = [] } })) {
+            let ids = library.purge
+            LibraryPurgePrompt(ids: ids, confirm: {
+                library.purge = []
+                afterTranscriptSave {
+                    if let playing = audioCapture.playingItemId, ids.contains(playing) { audioCapture.stopSyncedPlayback() }
+                    guard audioCapture.purgeNotes(ids) else {
+                        audioCapture.libraryNotice = String(localized: "Содержимое корзины изменилось или занято. Повторите удаление.")
+                        return
+                    }
+                    for id in ids { transcript.invalidate(id: id) }
+                    if let id = selectedItemId, ids.contains(id) { selectedItemId = nil }
                 }
-            }
-        } message: { Text("Это действие нельзя отменить.") }
+            }, cancel: { library.purge = [] })
+        }
     }
 
     private func loadSelectedTimings() {
-        if let id = selectedItemId { selectedTimings = audioCapture.timings(for: id) }
-        else { selectedTimings = nil }
+        timingsUnavailable = false
+        guard let id = selectedItemId,
+              let note = (library.showTrash ? audioCapture.trash : audioCapture.history).first(where: { $0.id == id }) else {
+            selectedTimings = nil
+            transcript.close()
+            return
+        }
+        selectedTimings = audioCapture.timings(for: id)
+        timingsUnavailable = selectedTimings == nil && audioCapture.hasTimingFile(for: id)
+        if let selectedTimings, selectedTimings.schemaVersion == 2 {
+            openTranscript(note, timings: selectedTimings)
+        } else {
+            transcript.close()
+        }
+    }
+
+    private func openTranscript(_ note: TranscriptionItem, timings: TimingFilePayload) {
+        var revision = note.revision
+        transcript.open(id: note.id, timings: timings, text: note.text,
+                        independent: note.independentText == true || note.sourceText != nil) { payload, text, independent in
+            revision = try await audioCapture.commitTranscript(id: note.id, timings: payload, text: text,
+                                                                expectedRevision: revision, independent: independent)
+            if selectedItemId == note.id {
+                selectedTimings = payload
+                if isSearchBarVisible { recomputeSearchMatches() }
+            }
+        }
+    }
+
+    private func afterTranscriptSave(_ action: @escaping @MainActor () -> Void) {
+        guard transcriptTransition == nil else { return }
+        transcriptTransition = Task { @MainActor in
+            defer { transcriptTransition = nil }
+            guard await transcript.finish() else { return }
+            if isEditing {
+                flushPendingEdits()
+                guard await audioCapture.flushHistorySave() else { return }
+            }
+            action()
+        }
+    }
+
+    private func updateOpenedNote() {
+        audioCapture.openNoteID = currentTab == .history ? selectedItemId : nil
+    }
+
+    private func updateTranscriptReservation() {
+        if let reservedTranscriptID { audioCapture.busyNoteIDs.remove(reservedTranscriptID) }
+        reservedTranscriptID = transcript.hasPendingChanges || transcript.editingID != nil ? transcript.noteID : nil
+        if let reservedTranscriptID { audioCapture.busyNoteIDs.insert(reservedTranscriptID) }
     }
 
     private var speakerModeButton: some View {
         let title = showSpeakerTranscript ? String(localized: "Обычный текст") : String(localized: "По участникам")
         return Button(title) {
-            currentSelection = nil
-            AISelectionToolbarPresenter.shared.close()
-            showSpeakerTranscript.toggle()
+            afterTranscriptSave {
+                currentSelection = nil
+                AISelectionToolbarPresenter.shared.close()
+                showSpeakerTranscript.toggle()
+            }
         }
     }
 
     @MainActor
     private func relabelNote(_ id: UUID, retry: Bool = false) {
+        afterTranscriptSave { performRelabelNote(id, retry: retry) }
+    }
+
+    private func performRelabelNote(_ id: UUID, retry: Bool) {
         let alert = NSAlert()
         alert.messageText = retry ? String(localized: "Повторить разделение") : String(localized: "Разделить по участникам")
         alert.informativeText = retry
-            ? String(localized: "Если найдётся несколько голосов, новая разметка заменит текущие подписи участников. Может потребоваться загрузка модели.")
+            ? String(localized: "Повторное разделение заменит ручную разметку, имена участников и историю отмены. Может потребоваться загрузка модели.")
             : String(localized: "Разметка добавится к этой заметке. Если модели нет на Mac, Голосок загрузит её.")
         let speakerCountPicker = AudioCapture.speakerCountPicker()
         alert.accessoryView = speakerCountPicker
@@ -1204,7 +1349,12 @@ struct ContentView: View {
             defer { isRelabelingNote = false }
             do {
                 if let timing = try await audioCapture.diarizeSavedNote(id, speakerCount: speakerCount) {
-                    if selectedItemId == id { selectedTimings = timing; showSpeakerTranscript = true }
+                    transcript.invalidate(id: id)
+                    if selectedItemId == id, let note = audioCapture.history.first(where: { $0.id == id }) {
+                        selectedTimings = timing
+                        openTranscript(note, timings: timing)
+                        showSpeakerTranscript = true
+                    }
                     OverlayPanelPresenter.showSuccess(file: OverlayFileContext(name: "", index: 1, total: 1))
                     OverlayPanelPresenter.scheduleHide(after: OverlayTiming.fileSuccessHold)
                     return
@@ -1217,65 +1367,15 @@ struct ContentView: View {
         }
     }
 
-    private func syncedTranscript(for note: TranscriptionItem, timings: TimingFilePayload) -> some View {
+    private func syncedTranscript(for note: TranscriptionItem, timings: TimingFilePayload, writable: Bool = true) -> some View {
         SyncedPlayerView(text: note.text, words: timings.words, audioDuration: timings.duration, itemID: note.id,
                          searchMatchWordIndices: cachedSyncedMatchIndices,
                          currentMatchPosition: cachedSyncedMatchIndices.isEmpty ? -1 : currentMatchPosition,
-                         onSelectionChange: { range, rect in
+                         onSelectionChange: writable ? { range, rect in
                              handleNoteSelectionChange(range: range, screenRect: rect)
-                         }, speakerNames: timings.speakerNames ?? [:],
-                         showSpeakers: showSpeakerTranscript && !isSearchBarVisible && timings.schemaVersion == 2,
-                         onRenameSpeaker: { number in
-                             promptForSpeakerName(number, in: note.id)
-                         }, onEditSpeakerTurn: { indices, text in
-                             do {
-                                 if let timings = try audioCapture.editSpeakerTurn(in: note.id, wordIndices: indices, text: text) {
-                                     selectedTimings = timings
-                                 }
-                             } catch {
-                                 AppLogger.shared.warn("Recognition", "Не удалось сохранить исправление реплики")
-                             }
-                         }, onAssignSpeakerTurn: { indices, speaker in
-                             do {
-                                 if let timings = try audioCapture.assignSpeaker(in: note.id, wordIndices: indices, to: speaker) {
-                                     selectedTimings = timings
-                                 }
-                             } catch {
-                                 AppLogger.shared.warn("Recognition", "Не удалось сохранить участника реплики")
-                             }
-                         }, onMergeSpeakerTurn: { indices, target in
-                             do {
-                                 if let timings = try audioCapture.mergeSpeakerTurn(in: note.id, wordIndices: indices,
-                                                                                    into: target) {
-                                     selectedTimings = timings
-                                 }
-                             } catch {
-                                 AppLogger.shared.warn("Recognition", "Не удалось склеить реплики")
-                             }
-                         })
-    }
-
-    @MainActor
-    private func promptForSpeakerName(_ number: Int, in id: UUID) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Переименовать участника")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = String(localized: "Участник \(number)")
-        field.stringValue = selectedTimings?.speakerNames?[number] ?? ""
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: String(localized: "Сохранить"))
-        alert.addButton(withTitle: String(localized: "Отмена"))
-        guard alert.runModal() == .alertFirstButtonReturn, selectedItemId == id else { return }
-        do {
-            if let timings = try audioCapture.renameSpeaker(in: id, number: number, name: field.stringValue) {
-                selectedTimings = timings
-            }
-        } catch {
-            let warning = NSAlert()
-            warning.messageText = String(localized: "Не удалось сохранить имя участника")
-            warning.runModal()
-        }
+                         } : nil,
+                         transcript: showSpeakerTranscript && !isSearchBarVisible && timings.schemaVersion == 2 ? transcript : nil,
+                         writable: writable)
     }
 
     // MARK: - Поиск по стенограмме (⌘ + F)
@@ -1372,6 +1472,10 @@ struct ContentView: View {
     }
 
     private func toggleSearchBar() {
+        afterTranscriptSave { toggleSavedTranscriptSearch() }
+    }
+
+    private func toggleSavedTranscriptSearch() {
         guard selectedItemId != nil, !isEditing else { return }
         withAnimation(.easeOut(duration: 0.18)) {
             isSearchBarVisible.toggle()
@@ -1400,10 +1504,14 @@ struct ContentView: View {
     // MARK: - Редактор заметок
 
     private func beginEditing(_ item: TranscriptionItem) {
+        afterTranscriptSave { beginEditingNote(item) }
+    }
+
+    private func beginEditingNote(_ item: TranscriptionItem) {
         audioCapture.stopSyncedPlayback()
         editSaveWorkItem?.cancel()
         editSaveWorkItem = nil
-        editableText = item.text
+        editableText = audioCapture.history.first(where: { $0.id == item.id })?.text ?? item.text
         editingItemID = item.id
         isEditing = true
     }
@@ -1414,6 +1522,7 @@ struct ContentView: View {
         if editableText != item.text {
             audioCapture.replaceNoteText(id: item.id, text: editableText)
         }
+        loadSelectedTimings()
         editingItemID = nil
         isEditing = false
     }
@@ -1422,7 +1531,9 @@ struct ContentView: View {
         editSaveWorkItem?.cancel()
         let snapshot = editableText
         let work = DispatchWorkItem { [weak audioCapture] in
-            audioCapture?.replaceNoteText(id: id, text: snapshot)
+            guard let audioCapture else { return }
+            audioCapture.replaceNoteText(id: id, text: snapshot)
+            Task { @MainActor in await audioCapture.flushHistorySave() }
         }
         editSaveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
@@ -1480,19 +1591,24 @@ struct ContentView: View {
     }
 
     private func openSettings(section: SettingsSection? = nil) {
-        if let section { activeSettingsSection = section }
-        settingsScrollRequest = section.map { SettingsScrollRequest(section: $0) }
-        currentTab = .settings
-        searchText = ""
+        afterTranscriptSave {
+            if let section { activeSettingsSection = section }
+            settingsScrollRequest = section.map { SettingsScrollRequest(section: $0) }
+            currentTab = .settings
+        }
     }
 
     private func createNote() {
+        afterTranscriptSave { createSavedNote() }
+    }
+
+    private func createSavedNote() {
         if isEditing { flushPendingEdits(); isEditing = false; editingItemID = nil }
         let id = audioCapture.addNote(text: "")
         editSaveWorkItem?.cancel()
         editSaveWorkItem = nil
         withAnimation {
-            searchText = ""
+            library.showTrash = false
             selectedItemId = id
             selectedTimings = nil
         }

@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard NSClassFromString("XCTestCase") == nil,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GOLOSOK_UI_TEST_LIBRARY"] != nil { return }
+        #endif
         // Один экземпляр на пользователя: два процесса дублируют горячую клавишу
         // и каждый рисует свой островок, из-за чего панель «пропадает».
         let pid = ProcessInfo.processInfo.processIdentifier
@@ -23,6 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         startUpdates()
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
+            AudioCapture.shared.scheduleRotation()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            AudioCapture.shared.scheduleRotation()
+        }
         let mic = PermissionManager.shared.isMicGranted
         let ax = PermissionManager.shared.isAccessibilityGranted
         AppLogger.shared.info("App", "Запуск Golosok",
@@ -55,7 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         SystemAudioMuter.shared.restore()
-        AudioCapture.shared.flushHistorySave()
     }
 }
 
@@ -72,7 +80,8 @@ struct GolosokApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 990, minHeight: 710)
+                .frame(minWidth: 840, minHeight: 520)
+                .overlay(alignment: .top) { LibraryBanner() }
                 .environment(appDelegate.updates)
                 .preferredColorScheme(theme.current.colorScheme)
         }
@@ -95,6 +104,8 @@ struct GolosokApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
+
+            TranscriptUndoCommands()
 
             CommandGroup(after: .textEditing) {
                 Button("Найти в стенограмме…") {

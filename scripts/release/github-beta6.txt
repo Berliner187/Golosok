@@ -1,0 +1,15 @@
+## Golosok 1.15.0-beta.6 (build 9)
+
+### Что нового
+
+- Поиск заметок по дате и календарю, группы и фильтры по тегам.
+- Копирование диалога с именами, автосохранение реплик и отмена склейки.
+- Корзина, восстановление и настраиваемый срок хранения заметок.
+- Исправлены фильтры дат старых заметок и расположение панели библиотеки.
+
+### What's new
+
+- Calendar and date filters, tag groups and filtering.
+- Copy dialogue with speaker names, automatic saving and undo for merged turns.
+- Trash, restoration and configurable note retention.
+- Fixed date filtering for older notes and refined the library sidebar.

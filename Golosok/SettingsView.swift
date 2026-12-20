@@ -71,7 +71,6 @@ struct SettingsView: View {
     @ObservedObject var models = ModelStore.shared
     @ObservedObject var live = LiveTranscriptSettings.shared
     @Bindable var hotKey = HotKeySettings.shared
-    @State private var showingClearHistoryAlert = false
     @State private var showingAboutSheet = false
     @State private var showingLogsSheet = false
 
@@ -143,12 +142,7 @@ struct SettingsView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 permissions.refreshPermissions()
             }
-            .alert("Стереть всю историю?", isPresented: $showingClearHistoryAlert) {
-                Button("Отмена", role: .cancel) { }
-                Button("Стереть", role: .destructive) {
-                    AudioCapture.shared.clearAllHistory()
-                }
-            } message: { Text("Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить.") }
+
         }
     }
 
@@ -523,20 +517,7 @@ struct SettingsView: View {
 
             Divider().background(Color.uiHairline)
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Стереть историю")
-                        .font(UIStyleFont.body(size: 13, weight: .bold))
-                        .foregroundColor(.uiEmber)
-                    Text("Безвозвратное удаление ВСЕХ заметок на устройстве")
-                        .font(UIStyleFont.body(size: 11, weight: .regular))
-                        .foregroundColor(.uiMidGray)
-                }
-                Spacer()
-                UIDestructiveButton(title: "Очистить") {
-                    showingClearHistoryAlert = true
-                }
-            }
+            LibrarySettings()
         }
     }
 
