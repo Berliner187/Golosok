@@ -2111,6 +2111,33 @@
         }
       }
     },
+    "Всегда" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forever"
+          }
+        }
+      }
+    },
+    "ВСЕГО ЗАМЕТОК" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TOTAL NOTES"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ВСЕГО ЗАМЕТОК"
+          }
+        }
+      }
+    },
     "Всё время" : {
       "localizations" : {
         "en" : {
@@ -2170,33 +2197,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Все сохраненные транскрипции будут удалены безвозвратно. Это действие нельзя отменить."
-          }
-        }
-      }
-    },
-    "Всегда" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forever"
-          }
-        }
-      }
-    },
-    "ВСЕГО ЗАМЕТОК" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TOTAL NOTES"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ВСЕГО ЗАМЕТОК"
           }
         }
       }
@@ -2769,6 +2769,27 @@
     "Диктовка с обработкой ИИ" : {
 
     },
+    "Длинные" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long"
+          }
+        }
+      }
+    },
+    "Длительность аудио" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio Duration"
+          }
+        }
+      }
+    },
     "Длительность записи" : {
 
     },
@@ -2814,6 +2835,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ДО"
+          }
+        }
+      }
+    },
+    "До 1 мин · 1–10 мин · от 10 мин" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under 1 min · 1–10 min · 10 min or more"
+          }
+        }
+      }
+    },
+    "До 500 · 500–2999 · от 3000" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under 500 · 500–2999 · 3000 or more"
           }
         }
       }
@@ -3747,6 +3788,16 @@
         }
       }
     },
+    "Количество символов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Character Count"
+          }
+        }
+      }
+    },
     "Конец периода раньше начала" : {
       "localizations" : {
         "en" : {
@@ -3813,6 +3864,17 @@
         }
       }
     },
+    "Короткие" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short"
+          }
+        }
+      }
+    },
     "ЛЕГЕНДА" : {
       "localizations" : {
         "en" : {
@@ -3861,6 +3923,17 @@
         }
       }
     },
+    "Любая" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any"
+          }
+        }
+      }
+    },
     "Любая дата" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3884,6 +3957,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ЛЮБИТЕЛЬ"
+          }
+        }
+      }
+    },
+    "Любое" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any"
           }
         }
       }
@@ -5132,6 +5216,16 @@
         }
       }
     },
+    "Объём" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        }
+      }
+    },
     "Обычный текст" : {
 
     },
@@ -5907,8 +6001,30 @@
         }
       }
     },
+    "По длительности" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Duration"
+          }
+        }
+      }
+    },
     "По участникам" : {
 
+    },
+    "По числу символов" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Character Count"
+          }
+        }
+      }
     },
     "Повторить" : {
       "localizations" : {
@@ -6281,6 +6397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пополнить в браузере"
+          }
+        }
+      }
+    },
+    "Порядок" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Order"
           }
         }
       }
@@ -7635,6 +7761,17 @@
         }
       }
     },
+    "Сначала новые" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Newest First"
+          }
+        }
+      }
+    },
     "Со следующей" : {
       "localizations" : {
         "en" : {
@@ -7837,6 +7974,17 @@
         }
       }
     },
+    "Средние" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
     "Срок отсчитывается от последней правки или восстановления. По истечении срока заметки перемещаются в корзину." : {
       "localizations" : {
         "en" : {
@@ -8003,6 +8151,7 @@
       }
     },
     "Теги" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8763,146 +8912,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Языковая модель"
-          }
-        }
-      }
-    },
-    "Длинные" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Long"
-          }
-        }
-      }
-    },
-    "Длительность аудио" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Audio Duration"
-          }
-        }
-      }
-    },
-    "До 1 мин · 1–10 мин · от 10 мин" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Under 1 min · 1–10 min · 10 min or more"
-          }
-        }
-      }
-    },
-    "До 500 · 500–2999 · от 3000" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Under 500 · 500–2999 · 3000 or more"
-          }
-        }
-      }
-    },
-    "Количество символов" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Character Count"
-          }
-        }
-      }
-    },
-    "Короткие" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Short"
-          }
-        }
-      }
-    },
-    "Любая" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Any"
-          }
-        }
-      }
-    },
-    "Любое" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Any"
-          }
-        }
-      }
-    },
-    "Объём" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Size"
-          }
-        }
-      }
-    },
-    "По длительности" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "By Duration"
-          }
-        }
-      }
-    },
-    "По числу символов" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "By Character Count"
-          }
-        }
-      }
-    },
-    "Порядок" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Order"
-          }
-        }
-      }
-    },
-    "Сначала новые" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Newest First"
-          }
-        }
-      }
-    },
-    "Средние" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Medium"
           }
         }
       }
