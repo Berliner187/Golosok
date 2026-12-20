@@ -56,4 +56,23 @@ struct LibraryFilterTests {
         browser.showTrash = false
         #expect(browser.text == "abc")
     }
+
+    @MainActor @Test func changingUnreadStateDoesNotRestartSizeFilteredHistory() async throws {
+        let browser = LibraryBrowser()
+        browser.filter.duration = .short
+        browser.filter.order = .characters
+        var short = TranscriptionItem(date: "", text: "Короткая", duration: "12 сек", isUnread: true)
+        let larger = TranscriptionItem(date: "", text: "Больше символов", duration: "20 сек")
+        let excluded = TranscriptionItem(date: "", text: "22 минуты", duration: "22 мин")
+        browser.refresh([short, larger, excluded])
+        for _ in 0..<100 where browser.searching { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(browser.rows.map(\.id) == [larger.id, short.id])
+        #expect(browser.matches == [short.id, larger.id])
+
+        short.isUnread = false
+        browser.refresh([short, larger, excluded])
+        #expect(!browser.searching)
+        #expect(browser.rows.map(\.id) == [larger.id, short.id])
+        #expect(browser.rows.last?.isUnread == false)
+    }
 }

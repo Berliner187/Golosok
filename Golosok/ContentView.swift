@@ -448,7 +448,7 @@ struct SyncedTextView: NSViewRepresentable {
                 let word = w.text
                 while pos < length && isWhitespace(nsText.character(at: pos)) { pos += 1 }
                 guard pos < length else { strict = false; break }
-                let found = nsText.range(of: word, options: [], range: NSRange(location: pos, length: length - pos))
+                let found = nsText.range(of: word, options: .anchored, range: NSRange(location: pos, length: length - pos))
                 if found.location != pos { strict = false; break }
                 pos += found.length
             }
@@ -465,10 +465,10 @@ struct SyncedTextView: NSViewRepresentable {
             }
 
             // Robust path: longest-common-subsequence alignment on normalized tokens.
-            let textNorm = tokens.map { normalized(nsText.substring(with: $0)) }
-            let wordNorm = words.map { normalized($0.text) }
             let maxCells = 5_000_000
             if n * m <= maxCells {
+                let textNorm = tokens.map { normalized(nsText.substring(with: $0)) }
+                let wordNorm = words.map { normalized($0.text) }
                 var dp = [[Int16]](repeating: [Int16](repeating: 0, count: m + 1), count: n + 1)
                 var back = [[Int8]](repeating: [Int8](repeating: 0, count: m + 1), count: n + 1)
                 for a in stride(from: n - 1, through: 0, by: -1) {
@@ -505,10 +505,10 @@ struct SyncedTextView: NSViewRepresentable {
                 while pos < length && isWhitespace(nsText.character(at: pos)) { pos += 1 }
                 guard pos < length else { break }
                 let rest = NSRange(location: pos, length: length - pos)
-                if nsText.range(of: word, options: [], range: rest).location == pos {
+                if nsText.range(of: word, options: .anchored, range: rest).location == pos {
                     ranges[k] = NSRange(location: pos, length: (word as NSString).length)
                     pos += (word as NSString).length
-                } else if nsText.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: rest).location == pos {
+                } else if nsText.range(of: word, options: [.anchored, .caseInsensitive, .diacriticInsensitive], range: rest).location == pos {
                     ranges[k] = NSRange(location: pos, length: (word as NSString).length)
                     pos += (word as NSString).length
                 }
@@ -533,7 +533,10 @@ struct ContentView: View {
     
     @State private var library = LibraryBrowser()
     @State private var editingTags = false
-    @State private var selectedTimings: TimingFilePayload?
+    @State private var loadedTimings: TimingFilePayload?
+    @State private var loadedTimingNoteID: UUID?
+    @State private var loadedTimingRevision: Int?
+    @State private var timingLoad: Task<Void, Never>?
     @State private var timingsUnavailable = false
     @State private var transcript = TranscriptSession.shared
     @State private var transcriptTransition: Task<Void, Never>?
@@ -560,6 +563,14 @@ struct ContentView: View {
     @State private var cachedSyncedMatchIndices: [Int] = []
     @State private var cachedNativeMatchRanges: [NSRange] = []
     @FocusState private var isSearchFieldFocused: Bool
+
+    private var isLoadingTimings: Bool { loadedTimingNoteID != selectedItemId }
+    private var selectedTimings: TimingFilePayload? { isLoadingTimings ? nil : loadedTimings }
+
+    private var selectedTimingNote: TranscriptionItem? {
+        guard let id = selectedItemId else { return nil }
+        return (library.showTrash ? audioCapture.trash : audioCapture.history).first { $0.id == id }
+    }
     
     private var usesUITestLibrary: Bool {
         #if DEBUG
@@ -608,9 +619,54 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .showLibraryTrash)) { _ in
             changeSection(true)
         }
-        .onDisappear { audioCapture.openNoteID = nil }
-        .onChange(of: selectedItemId, initial: true) { updateOpenedNote() }
-        .onChange(of: currentTab) { updateOpenedNote() }
+        .onAppear {
+            if isLoadingTimings && timingLoad == nil { loadSelectedTimings() }
+        }
+        .onDisappear {
+            timingLoad?.cancel()
+            timingLoad = nil
+            audioCapture.openNoteID = nil
+        }
+        .onChange(of: selectedItemId, initial: true) {
+            updateOpenedNote()
+            audioCapture.stopSyncedPlayback()
+            if isEditing, let prev = editingItemID, prev != selectedItemId {
+                flushPendingEdits()
+                isEditing = false
+                editingItemID = nil
+            }
+            if currentSelection != nil { currentSelection = nil }
+            AISelectionToolbarPresenter.shared.close()
+            loadSelectedTimings()
+            showSpeakerTranscript = true
+            isSearchBarVisible = false
+            transcriptSearchText = ""
+            cachedSyncedMatchIndices = []
+            cachedNativeMatchRanges = []
+            currentMatchPosition = 0
+        }
+        .onChange(of: currentTab) {
+            updateOpenedNote()
+            if isEditing {
+                flushPendingEdits()
+                isEditing = false
+                editingItemID = nil
+                if let noteID = transcript.noteID, selectedItemId == noteID, let timings = selectedTimings {
+                    loadSelectedTimings(using: timings)
+                }
+            } else if currentTab == .history,
+                      let note = selectedTimingNote, loadedTimingNoteID == note.id,
+                      loadedTimingRevision != note.revision {
+                loadSelectedTimings()
+            }
+            if currentSelection != nil { currentSelection = nil }
+            AISelectionToolbarPresenter.shared.close()
+            isSearchBarVisible = false
+            transcriptSearchText = ""
+            cachedSyncedMatchIndices = []
+            cachedNativeMatchRanges = []
+            currentMatchPosition = 0
+        }
         .onReceive(NotificationCenter.default.publisher(for: .flushNoteEditor)) { _ in flushPendingEdits() }
         .sheet(isPresented: $showAboutSheet) {
             AboutView()
@@ -847,8 +903,11 @@ struct ContentView: View {
             guard audioCapture.restoreNote(id) else { return }
             library.lastDeleted = nil
             library.showTrash = false
-            selectedItemId = id
-            loadSelectedTimings()
+            if selectedItemId == id {
+                loadSelectedTimings(using: selectedTimings)
+            } else {
+                selectedItemId = id
+            }
         }
     }
 
@@ -867,7 +926,9 @@ struct ContentView: View {
                         Button("Скопировать как диалог") { transcript.copyDialogue() }
                         if !transcript.message.isEmpty { Text(transcript.message).font(.caption) }
                     }
-                    if let timings = selectedTimings {
+                    if isLoadingTimings {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let timings = selectedTimings {
                         syncedTranscript(for: item, timings: timings, writable: false)
                     } else {
                         if audioCapture.hasAudioFile(for: item) {
@@ -890,6 +951,11 @@ struct ContentView: View {
             VStack {
                 if library.showTrash {
                     trashDetail
+                } else if isLoadingTimings && !isEditing,
+                          audioCapture.history.contains(where: { $0.id == selectedItemId }) {
+                    UICard {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 } else if let selected = audioCapture.history.first(where: { $0.id == selectedItemId }) {
                     UICard {
                         VStack(alignment: .leading, spacing: 16) {
@@ -1172,7 +1238,6 @@ struct ContentView: View {
                 }
             }.padding(20)
         }
-        .onAppear { loadSelectedTimings() }
         .onChange(of: transcript.hasPendingChanges) { updateTranscriptReservation() }
         .onChange(of: transcript.editingID) { updateTranscriptReservation() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -1181,33 +1246,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingMeetingRecorder) {
             MeetingRecordingView()
-        }
-        .onChange(of: selectedItemId) { _, newId in
-            audioCapture.stopSyncedPlayback()
-            if isEditing, let prev = editingItemID, prev != newId {
-                flushPendingEdits()
-                isEditing = false
-                editingItemID = nil
-            }
-            if currentSelection != nil { currentSelection = nil }
-            AISelectionToolbarPresenter.shared.close()
-            loadSelectedTimings()
-            showSpeakerTranscript = true
-            isSearchBarVisible = false
-            transcriptSearchText = ""
-            cachedSyncedMatchIndices = []
-            cachedNativeMatchRanges = []
-            currentMatchPosition = 0
-        }
-        .onChange(of: currentTab) {
-            if isEditing { flushPendingEdits(); isEditing = false; editingItemID = nil }
-            if currentSelection != nil { currentSelection = nil }
-            AISelectionToolbarPresenter.shared.close()
-            isSearchBarVisible = false
-            transcriptSearchText = ""
-            cachedSyncedMatchIndices = []
-            cachedNativeMatchRanges = []
-            currentMatchPosition = 0
         }
         .onChange(of: isEditing) { _, editing in
             if editing {
@@ -1228,7 +1266,6 @@ struct ContentView: View {
                         self.selectedItemId = newID
                     }
                     audioCapture.markAsRead(id: newID)
-                    loadSelectedTimings()
                 }
             }
         }
@@ -1264,30 +1301,46 @@ struct ContentView: View {
     }
 
     private func loadSelectedTimings() {
+        loadSelectedTimings(using: nil)
+    }
+
+    private func loadSelectedTimings(using updated: TimingFilePayload?) {
+        timingLoad?.cancel()
+        timingLoad = nil
+        loadedTimingNoteID = nil
+        loadedTimingRevision = nil
+        loadedTimings = nil
         timingsUnavailable = false
-        guard let id = selectedItemId,
-              let note = (library.showTrash ? audioCapture.trash : audioCapture.history).first(where: { $0.id == id }) else {
-            selectedTimings = nil
-            transcript.close()
-            return
-        }
-        selectedTimings = audioCapture.timings(for: id)
-        timingsUnavailable = selectedTimings == nil && audioCapture.hasTimingFile(for: id)
-        if let selectedTimings, selectedTimings.schemaVersion == 2 {
-            openTranscript(note, timings: selectedTimings)
-        } else {
-            transcript.close()
+        transcript.close()
+        guard let note = selectedTimingNote else { return }
+        timingLoad = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            let result = await audioCapture.prepareTimings(for: note, using: updated)
+            guard !Task.isCancelled, selectedItemId == note.id else { return }
+            timingLoad = nil
+            guard let latest = selectedTimingNote else { return }
+            guard latest.revision == note.revision else {
+                loadSelectedTimings()
+                return
+            }
+            if let document = result.document { openTranscript(note, document: document) }
+            if result.timings != nil { audioCapture.preloadAudio(for: note.id) }
+            loadedTimings = result.timings
+            timingsUnavailable = result.unavailable
+            loadedTimingRevision = note.revision
+            loadedTimingNoteID = note.id
+            if isSearchBarVisible { recomputeSearchMatches() }
         }
     }
 
-    private func openTranscript(_ note: TranscriptionItem, timings: TimingFilePayload) {
+    private func openTranscript(_ note: TranscriptionItem, document: TranscriptDocument) {
         var revision = note.revision
-        transcript.open(id: note.id, timings: timings, text: note.text,
-                        independent: note.independentText == true || note.sourceText != nil) { payload, text, independent in
+        transcript.open(id: note.id, document: document) { payload, text, independent in
             revision = try await audioCapture.commitTranscript(id: note.id, timings: payload, text: text,
                                                                 expectedRevision: revision, independent: independent)
             if selectedItemId == note.id {
-                selectedTimings = payload
+                loadedTimings = payload
+                loadedTimingRevision = revision
                 if isSearchBarVisible { recomputeSearchMatches() }
             }
         }
@@ -1350,9 +1403,8 @@ struct ContentView: View {
             do {
                 if let timing = try await audioCapture.diarizeSavedNote(id, speakerCount: speakerCount) {
                     transcript.invalidate(id: id)
-                    if selectedItemId == id, let note = audioCapture.history.first(where: { $0.id == id }) {
-                        selectedTimings = timing
-                        openTranscript(note, timings: timing)
+                    if selectedItemId == id {
+                        loadSelectedTimings(using: timing)
                         showSpeakerTranscript = true
                     }
                     OverlayPanelPresenter.showSuccess(file: OverlayFileContext(name: "", index: 1, total: 1))
@@ -1476,7 +1528,7 @@ struct ContentView: View {
     }
 
     private func toggleSavedTranscriptSearch() {
-        guard selectedItemId != nil, !isEditing else { return }
+        guard selectedItemId != nil, !isEditing, !isLoadingTimings else { return }
         withAnimation(.easeOut(duration: 0.18)) {
             isSearchBarVisible.toggle()
         }
@@ -1610,7 +1662,6 @@ struct ContentView: View {
         withAnimation {
             library.showTrash = false
             selectedItemId = id
-            selectedTimings = nil
         }
         audioCapture.markAsRead(id: id)
         editableText = ""
@@ -1779,7 +1830,14 @@ struct HistorySkeletonCard: View {
 struct HistoryCard: View {
     let item: TranscriptionItem
     let isSelected: Bool
-    
+
+    private var preview: String {
+        let text = item.text
+        guard let end = text.index(text.startIndex, offsetBy: 256, limitedBy: text.endIndex),
+              end < text.endIndex else { return text }
+        return String(text[..<end]) + "…"
+    }
+
     var body: some View {
         let unread = item.isUnread == true
         let formatted = DateFormattingHelper.formatRussianDate(item.date)
@@ -1802,7 +1860,7 @@ struct HistoryCard: View {
                 Text(item.duration).font(UIStyleFont.body(size: 10, weight: .regular)).foregroundColor(.uiMidGray)
             }
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: unread)
-            Text(item.text).font(UIStyleFont.body(size: 13, weight: .regular)).foregroundColor(isSelected ? .uiInk : .uiInkSoft).lineLimit(2)
+            Text(preview).font(UIStyleFont.body(size: 13, weight: .regular)).foregroundColor(isSelected ? .uiInk : .uiInkSoft).lineLimit(2)
         }
         .padding(12).background(isSelected ? Color.uiPaper : Color.clear).cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? Color.uiHairline : Color.clear, lineWidth: 1))

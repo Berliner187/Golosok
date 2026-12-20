@@ -1291,16 +1291,28 @@ class AudioCapture: NSObject, ObservableObject {
                                                schemaVersion: words.contains { $0.speaker != nil } ? 2 : nil)
     }
     
-    func hasTimingFile(for id: UUID) -> Bool {
-        if initialTimings[id] != nil { return true }
-        guard let url = timingsFileURL(for: id) else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
-
-    func timings(for id: UUID) -> TimingFilePayload? {
-        guard let result = readTimings(for: id) else { return nil }
-        preloadAudio(for: id)
-        return result
+    @MainActor
+    func prepareTimings(for note: TranscriptionItem, using updated: TimingFilePayload?)
+        async -> (timings: TimingFilePayload?, document: TranscriptDocument?, unavailable: Bool) {
+        let initial = updated ?? initialTimings[note.id]
+        let url = timingsFileURL(for: note.id)
+        let worker = Task.detached(priority: .userInitiated) {
+            let timings = initial ?? url.flatMap(Self.readTimings(from:))
+            let unavailable = timings == nil && (url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+            let document: TranscriptDocument?
+            if !Task.isCancelled, let timings, timings.schemaVersion == 2 {
+                document = TranscriptDocument(timings: timings, text: note.text,
+                                              independent: note.independentText == true || note.sourceText != nil)
+            } else {
+                document = nil
+            }
+            return (timings, document, unavailable)
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     @MainActor
@@ -1343,8 +1355,11 @@ class AudioCapture: NSObject, ObservableObject {
 
     private func readTimings(for id: UUID) -> TimingFilePayload? {
         if let initial = initialTimings[id] { return initial }
-        guard let url = timingsFileURL(for: id),
-              let data = try? Data(contentsOf: url),
+        return timingsFileURL(for: id).flatMap(Self.readTimings(from:))
+    }
+
+    private static func readTimings(from url: URL) -> TimingFilePayload? {
+        guard let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(TimingFilePayload.self, from: data),
               !payload.words.isEmpty else { return nil }
         return TimingFilePayload(words: Self.normalizedWords(payload.words, duration: payload.duration),
@@ -1360,7 +1375,8 @@ class AudioCapture: NSObject, ObservableObject {
         }
     }
 
-    private func preloadAudio(for id: UUID) {
+    @MainActor
+    func preloadAudio(for id: UUID) {
         guard preloadedPlayerId != id else { return }
         preloadedPlayerId = id
         guard let fileURL = audioFileURL(for: id) else { return }

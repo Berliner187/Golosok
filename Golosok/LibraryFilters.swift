@@ -59,11 +59,12 @@ struct LibraryFilter: Equatable, Sendable {
 
     var active: Bool { date != .any || untagged || !tags.isEmpty || duration != .any || characters != .any || order != .newest }
 
-    func ordered(_ items: [TranscriptionItem]) -> [TranscriptionItem] {
-        guard order != .newest else { return items }
-        let ranked = items.map { item -> (TranscriptionItem, Double) in
+    func ordered(_ offsets: [Int], in items: [TranscriptionItem]) -> [Int] {
+        guard order != .newest else { return offsets }
+        let ranked = offsets.map { offset -> (Int, Double) in
+            let item = items[offset]
             let value = order == .duration ? (item.durationSeconds ?? -1) : Double(item.text.count)
-            return (item, value)
+            return (offset, value)
         }
         return ranked.sorted { $0.1 > $1.1 }.map { $0.0 }
     }
@@ -140,41 +141,105 @@ final class LibraryBrowser {
     var lastDeleted: UUID?
     var protectedID: UUID?
     var purge = Set<UUID>()
+    private(set) var rows: [TranscriptionItem] = []
     private(set) var matches: Set<UUID>?
     private(set) var searching = false
     private(set) var counts: [UUID: Int] = [:]
     private(set) var untaggedCount = 0
-    private var search: Task<Void, Never>?
-    private var generation = 0
+    @ObservationIgnored private var search: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var request: SearchRequest?
+    @ObservationIgnored private var source: [TranscriptionItem] = []
+    @ObservationIgnored private var offsets: [Int]?
 
     func refresh(_ items: [TranscriptionItem], debounce: Bool = false) {
+        let criteria = showTrash ? LibraryFilter(start: .distantPast, end: .distantPast) : filter
+        let next = SearchRequest(trash: showTrash, filter: criteria, term: text)
+        if next == request,
+           items.count == source.count,
+           zip(items, source).allSatisfy({ next.hasSameSearchFields($0, $1) }) {
+            source = items
+            if let offsets { updateRows(offsets.map { items[$0] }) }
+            return
+        }
+
+        let sectionChanged = request?.trash != next.trash
+        request = next
+        source = items
+        offsets = nil
         search?.cancel()
         generation += 1
         let version = generation
-        let criteria = showTrash ? LibraryFilter() : filter
-        let term = text
-        guard !term.isEmpty || criteria.active else {
+        guard !next.term.isEmpty || criteria.active else {
+            offsets = Array(items.indices)
+            updateRows(items)
             searching = false
             matches = nil
             return
         }
+        if sectionChanged {
+            updateRows([])
+            matches = nil
+        } else if !rows.isEmpty {
+            let itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            updateRows(rows.compactMap { itemsByID[$0.id] })
+        }
         searching = true
         search = Task.detached(priority: .userInitiated) { [weak self] in
             if debounce { try? await Task.sleep(for: .milliseconds(220)) }
-            let interval = criteria.bounds()
-            var ids = Set<UUID>()
-            for item in items {
+            var matches: [Int] = []
+            for index in items.indices {
                 if Task.isCancelled { return }
-                if criteria.matches(item, text: term, interval: interval) { ids.insert(item.id) }
+                if criteria.matches(items[index], text: next.term, interval: next.interval) {
+                    matches.append(index)
+                }
             }
-            await self?.publish(ids, version: version)
+            let ordered = criteria.ordered(matches, in: items)
+            guard !Task.isCancelled else { return }
+            let ids = Set(ordered.map { items[$0].id })
+            await self?.publish(ordered, ids: ids, version: version)
         }
     }
 
-    private func publish(_ ids: Set<UUID>, version: Int) {
+    private func publish(_ ordered: [Int], ids: Set<UUID>, version: Int) {
         guard generation == version else { return }
-        matches = ids
+        offsets = ordered
+        updateRows(ordered.map { source[$0] })
+        if matches != ids { matches = ids }
         searching = false
+    }
+
+    private func updateRows(_ items: [TranscriptionItem]) {
+        if rows != items { rows = items }
+    }
+
+    private struct SearchRequest: Equatable, Sendable {
+        let trash: Bool
+        let filter: LibraryFilter
+        let term: String
+        let interval: Range<Date>?
+
+        init(trash: Bool, filter: LibraryFilter, term: String) {
+            self.trash = trash
+            self.filter = filter
+            self.term = term
+            interval = filter.bounds()
+        }
+
+        func hasSameSearchFields(_ lhs: TranscriptionItem, _ rhs: TranscriptionItem) -> Bool {
+            guard lhs.id == rhs.id else { return false }
+            if !term.isEmpty || filter.characters != .any || filter.order == .characters {
+                if lhs.text != rhs.text { return false }
+            }
+            if filter.duration != .any || filter.order == .duration {
+                if lhs.duration != rhs.duration { return false }
+            }
+            if interval != nil, lhs.createdAt != rhs.createdAt || lhs.date != rhs.date { return false }
+            if filter.untagged || !filter.tags.isEmpty {
+                if lhs.tagIDs != rhs.tagIDs { return false }
+            }
+            return true
+        }
     }
 
     func countTags(_ history: [TranscriptionItem]) {
@@ -185,8 +250,8 @@ final class LibraryBrowser {
             if ids.isEmpty { empty += 1 }
             for id in ids { totals[id, default: 0] += 1 }
         }
-        counts = totals
-        untaggedCount = empty
+        if counts != totals { counts = totals }
+        if untaggedCount != empty { untaggedCount = empty }
     }
 
     func reset() {

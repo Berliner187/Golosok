@@ -32,12 +32,12 @@ final class TranscriptSession {
     private var manager: UndoManager? { noteID.flatMap { histories[$0] } }
     private var generation = UUID()
 
-    func open(id: UUID, timings: TimingFilePayload, text: String, independent: Bool, save: @escaping Save) {
+    func open(id: UUID, document: TranscriptDocument, save: @escaping Save) {
         guard !hasPendingChanges else { return }
         close()
         noteID = id
         self.save = save
-        document = TranscriptDocument(timings: timings, text: text, independent: independent)
+        self.document = document
         recency.removeAll { $0 == id }
         recency.append(id)
         while recency.count > 4 { invalidate(id: recency.removeFirst()) }
@@ -45,7 +45,7 @@ final class TranscriptSession {
             let undo = UndoManager()
             undo.groupsByEvent = false
             // Cap retained word arrays for long recordings as well as the number of actions.
-            undo.levelsOfUndo = max(1, min(50, 150_000 / max(1, timings.words.count)))
+            undo.levelsOfUndo = max(1, min(50, 150_000 / max(1, document.timings.words.count)))
             histories[id] = undo
         }
         updateUndo()

@@ -55,7 +55,8 @@ struct TranscriptTests {
     @MainActor @Test func failedSaveKeepsDraftAndRetries() async throws {
         let session = TranscriptSession()
         var fail = true
-        session.open(id: UUID(), timings: example(), text: "Да. Да. Верно?", independent: false) { _, _, _ in
+        let document = TranscriptDocument(timings: example(), text: "Да. Да. Верно?", independent: false)
+        session.open(id: UUID(), document: document) { _, _, _ in
             if fail { throw CocoaError(.fileWriteOutOfSpace) }
         }
         let id = try #require(session.document?.turns.first?.id)
@@ -75,7 +76,8 @@ struct TranscriptTests {
         let original = "Да. Да. Верно?"
         var stored = original
         var writes = 0
-        session.open(id: UUID(), timings: example(), text: original, independent: false) { _, text, _ in
+        let document = TranscriptDocument(timings: example(), text: original, independent: false)
+        session.open(id: UUID(), document: document) { _, text, _ in
             if let text { stored = text }
             writes += 1
         }

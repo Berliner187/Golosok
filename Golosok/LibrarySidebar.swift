@@ -11,7 +11,6 @@ struct LibrarySidebar: View {
     let restore: (UUID) -> Void
     @State private var filters = false
     @State private var managing = false
-    @FocusState private var focused: UUID?
     private var tags: [LibraryTag] { capture.tags.alphabetized }
     private var source: [TranscriptionItem] { library.showTrash ? capture.trash : capture.history }
 
@@ -24,8 +23,7 @@ struct LibrarySidebar: View {
     }
 
     var body: some View {
-        let filtered = library.matches.map { ids in source.filter { ids.contains($0.id) } } ?? source
-        let rows = library.showTrash ? filtered : library.filter.ordered(filtered)
+        let rowCount = library.rows.count
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Menu {
@@ -43,9 +41,9 @@ struct LibrarySidebar: View {
                 } label: { Text(verbatim: title).lineLimit(1) }
                     .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("library.group").popover(isPresented: $managing) { TagEditor(capture: capture) }
                 Spacer(minLength: 0)
-                Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(rowCount)").monospacedDigit().foregroundStyle(.secondary)
                     .font(.caption)
-                    .accessibilityLabel("Результатов: \(rows.count)")
+                    .accessibilityLabel("Результатов: \(rowCount)")
             }.padding(.horizontal, 16)
             searchBar
             if !library.showTrash && library.filter.active { chips }
@@ -59,31 +57,10 @@ struct LibrarySidebar: View {
                     Button { library.lastDeleted = nil } label: { Label("Закрыть", systemImage: "xmark") }.labelStyle(.iconOnly)
                 }
             }
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if rows.isEmpty && !library.searching {
-                        if source.isEmpty { Text(library.showTrash ? "Корзина пуста" : "Пока нет заметок") }
-                        else {
-                            Text("Ничего не найдено")
-                            Button(library.showTrash ? "Сбросить поиск" : "Показать все заметки") { library.reset() }
-                        }
-                    }
-                    ForEach(rows) { item in
-                        LibraryRow(capture: capture, item: item, selected: selected == item.id,
-                                   trash: library.showTrash, open: { select(item.id) }, group: group,
-                                   remove: { remove(item) }, restore: { restore(item.id) },
-                                   purge: { library.purge = [item.id] })
-                            .focused($focused, equals: item.id)
-                            .onKeyPress(.delete, phases: .down) { event in
-                                guard event.modifiers.contains(.command), !library.showTrash else { return .ignored }
-                                remove(item)
-                                return .handled
-                            }
-                    }
-                }.scrollTargetLayout().padding(.horizontal, 8)
-            }.scrollPosition(id: $library.scrollID, anchor: .top)
+            LibraryNoteList(capture: capture, library: library, selected: selected, sourceIsEmpty: source.isEmpty,
+                            autoEmptyTrash: capture.autoEmptyTrash, select: select, group: group,
+                            remove: remove, restore: restore)
         }
-        .onAppear { library.countTags(capture.history); library.refresh(source) }
         .onChange(of: library.text) { library.refresh(source, debounce: true) }
         .onChange(of: library.filter) { library.refresh(source) }
         .onChange(of: library.showTrash) { library.refresh(source) }
@@ -170,11 +147,53 @@ struct LibrarySidebar: View {
     }
 }
 
+private struct LibraryNoteList: View {
+    let capture: AudioCapture
+    @Bindable var library: LibraryBrowser
+    let selected: UUID?
+    let sourceIsEmpty: Bool
+    let autoEmptyTrash: Bool
+    let select: (UUID) -> Void
+    let group: (UUID?) -> Void
+    let remove: (TranscriptionItem) -> Void
+    let restore: (UUID) -> Void
+    @FocusState private var focused: UUID?
+
+    var body: some View {
+        let rows = library.rows
+        let trash = library.showTrash
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                if rows.isEmpty && !library.searching {
+                    if sourceIsEmpty { Text(trash ? "Корзина пуста" : "Пока нет заметок") }
+                    else {
+                        Text("Ничего не найдено")
+                        Button(trash ? "Сбросить поиск" : "Показать все заметки") { library.reset() }
+                    }
+                }
+                ForEach(rows) { item in
+                    LibraryRow(capture: capture, item: item, selected: selected == item.id, trash: trash,
+                               autoEmptyTrash: autoEmptyTrash, open: { select(item.id) }, group: group,
+                               remove: { remove(item) }, restore: { restore(item.id) },
+                               purge: { library.purge = [item.id] })
+                        .focused($focused, equals: item.id)
+                        .onKeyPress(.delete, phases: .down) { event in
+                            guard event.modifiers.contains(.command), !trash else { return .ignored }
+                            remove(item)
+                            return .handled
+                        }
+                }
+            }.scrollTargetLayout().padding(.horizontal, 8)
+        }.scrollPosition(id: $library.scrollID, anchor: .top)
+    }
+}
+
 private struct LibraryRow: View {
-    @ObservedObject var capture: AudioCapture
+    let capture: AudioCapture
     let item: TranscriptionItem
     let selected: Bool
     let trash: Bool
+    let autoEmptyTrash: Bool
     let open: () -> Void
     let group: (UUID?) -> Void
     let remove: () -> Void
@@ -189,7 +208,7 @@ private struct LibraryRow: View {
             }.buttonStyle(TactileButtonStyle()).accessibilityIdentifier("library.note.\(item.id.uuidString)")
             if trash, let deleted = item.deletedAt {
                 Text("Удалено \(deleted.formatted())").font(.caption).padding(.horizontal, 12)
-                if capture.autoEmptyTrash, let expiry = Calendar.current.date(byAdding: .day, value: 30, to: deleted) {
+                if autoEmptyTrash, let expiry = Calendar.current.date(byAdding: .day, value: 30, to: deleted) {
                     Text("Очистка \(expiry.formatted(date: .numeric, time: .omitted))").font(.caption).padding(.horizontal, 12)
                 } else { Text("Автоочистка выключена").font(.caption).padding(.horizontal, 12) }
             } else if item.tagIDs?.isEmpty == false {
