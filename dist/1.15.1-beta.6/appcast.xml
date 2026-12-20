@@ -5,17 +5,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Golosok</title>
         <item>
             <title>1.15.1-beta.6</title>
-            <pubDate>Sun, 20 Dec 2026 15:26:27 +0300</pubDate>
+            <pubDate>Sun, 20 Dec 2026 15:29:58 +0300</pubDate>
             <sparkle:version>9</sparkle:version>
             <sparkle:shortVersionString>1.15.1-beta.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="plain-text"><![CDATA[Ускорены открытие длинных заметок и прокрутка истории с фильтрами. Сортировка выполняется в фоне, список использует готовые результаты. Исправлено сопоставление таймингов в длинных стенограммах.
+            <description sparkle:format="plain-text"><![CDATA[• Добавлены сортировка заметок по длительности и числу символов, теги и фильтры по ним.
+• Ускорены открытие длинных заметок и прокрутка истории с фильтрами. Исправлено сопоставление таймингов в длинных стенограммах.
 ]]></description>
             <enclosure url="https://github.com/Berliner187/Golosok/releases/download/v1.15.1-beta.6/Golosok-1.15.1-beta.6.dmg" length="274526020" type="application/octet-stream" sparkle:edSignature="un7opxoQt77gnS8w8yyHK+mxSOzGI8yiWP4LwxHwYOW+sKiY1h3BA+fVC6kWbft1Ne//qSTAUjMEsjGL2G9iCQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: CHAY724cIbVb55+5Mub/xRnqo61lYyn6i5tyENh/pZPyRZrgDa4bVIXPtGztDNSS7q7K0DRviKCA2PLWz6rLCg==
-length: 1597
+edSignature: OkHOat6aJrip47SU1R7+MNEAP6V4PeQefDDAEBHxyb3WPaNlSsvRPgM9nqTd68I9KicKTj4mp6D0wFokXSMrAw==
+length: 1634
 -->
