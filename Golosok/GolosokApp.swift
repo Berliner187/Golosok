@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        NSApp.setActivationPolicy(UserDefaults.standard.bool(forKey: "hideDockIcon") ? .accessory : .regular)
         startUpdates()
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
             AudioCapture.shared.scheduleRotation()
@@ -78,7 +79,7 @@ struct GolosokApp: App {
     }
     
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             ContentView()
                 .frame(minWidth: 840, minHeight: 520)
                 .overlay(alignment: .top) { LibraryBanner() }
@@ -183,6 +184,7 @@ struct GolosokApp: App {
 
 private struct MenuBarMenuContent: View {
     let updates: UpdateCoordinator
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var audioCapture = AudioCapture.shared
 
     var body: some View {
@@ -201,10 +203,8 @@ private struct MenuBarMenuContent: View {
         }
 
         Button("Развернуть Голосок") {
+            openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
-            if let window = NSApplication.shared.windows.first {
-                window.makeKeyAndOrderFront(nil)
-            }
         }
 
         Divider()
